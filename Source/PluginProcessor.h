@@ -49,6 +49,10 @@ public:
     double getDisplayBpm() const;        // detected BPM x user multiplier
     void multiplyDisplayBpm (double factor);
 
+    klop::KeyResult getDisplayKey() const; // detected key or its relative major/minor
+    bool isUsingRelativeKey() const;
+    void toggleRelativeKey();
+
     double getHostBpm() const noexcept { return hostBpm.load(); }
 
     // ---- Preview -------------------------------------------------------------------
@@ -75,6 +79,7 @@ private:
     mutable juce::CriticalSection beatLock;
     std::optional<klop::FetchResult> currentBeat;
     double bpmMultiplier = 1.0;
+    bool useRelativeKey = false;
     std::atomic<bool> previewNeedsReload { false };
 
     std::atomic<double> hostBpm { 0.0 };

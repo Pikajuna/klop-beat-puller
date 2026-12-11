@@ -14,11 +14,12 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(JUCE)
 
-# Shared core sources (BPM detection + download job). JUCE modules are
+# Shared core sources (BPM + key detection + download job). JUCE modules are
 # INTERFACE libraries that compile into each consumer, so these files are
 # added to every target directly instead of going through a static lib.
 set(KLOP_CORE_SOURCES
     Source/BpmDetector.cpp
+    Source/KeyDetector.cpp
     Source/BeatAligner.cpp
     Source/BeatFetcher.cpp
     Source/ToolLocator.cpp

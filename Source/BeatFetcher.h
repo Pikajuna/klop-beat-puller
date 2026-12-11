@@ -1,6 +1,7 @@
 #pragma once
 
 #include "BpmDetector.h"
+#include "KeyDetector.h"
 
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <juce_core/juce_core.h>
@@ -18,13 +19,14 @@ struct FetchResult
     juce::File wavFile;
     juce::File mp3File;
     BpmResult bpm;
+    KeyResult key;
     double startOffsetMs = 0.0; // >0 trimmed from the front, <0 silence padded
 };
 
 /**
-    Background job: URL -> yt-dlp (best audio, extracted to WAV) -> BPM
-    analysis -> ffmpeg WAV->MP3 320k -> "<title> [<bpm> BPM].wav/.mp3" in the
-    output folder.
+    Background job: URL -> yt-dlp (best audio, extracted to WAV) -> BPM & key
+    analysis -> ffmpeg WAV->MP3 320k -> "<title> [<bpm> BPM - <key>].wav/.mp3"
+    in the output folder.
 
     All public methods are thread-safe. The UI polls getStatus() on a timer.
 */

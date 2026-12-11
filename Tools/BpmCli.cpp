@@ -1,11 +1,12 @@
 // Usage:
-//   BpmCli <audio file> [more files...]        prints the detected tempo of each file
+//   BpmCli <audio file> [more files...]        prints detected tempo & key of each file
 //   BpmCli --pull <url> [output folder]          runs the plugin's full fetch job headless
 //   BpmCli --align <audio file> [...]            prints where auto-trim would start each file
 
 #include "BeatAligner.h"
 #include "BeatFetcher.h"
 #include "BpmDetector.h"
+#include "KeyDetector.h"
 #include "ToolLocator.h"
 
 #include <juce_audio_formats/juce_audio_formats.h>
@@ -55,10 +56,15 @@ int pull (const juce::String& url, const juce::File& outputDir)
     if (! result)
         return 1;
 
-    std::printf ("\ntitle: %s\nbpm:   %s (raw %.3f, confidence %.2f)\nstart: %+.2f ms (trimmed > 0, padded < 0)\nwav:   %s (%lld bytes)\nmp3:   %s (%lld bytes)\n",
+    std::printf ("\ntitle: %s\nbpm:   %s (raw %.3f, confidence %.2f)\nkey:   %s (confidence %.2f, rel %s, tuning %+.0fc)\nstart: %+.2f ms (trimmed > 0, padded < 0)\nwav:   %s (%lld bytes)\nmp3:   %s (%lld bytes)\n",
                  result->title.toRawUTF8(),
                  klop::BpmDetector::formatBpm (result->bpm.bpm).toRawUTF8(),
-                 result->bpm.rawBpm, result->bpm.confidence, result->startOffsetMs,
+                 result->bpm.rawBpm, result->bpm.confidence,
+                 klop::KeyDetector::formatAscii (result->key).toRawUTF8(),
+                 result->key.confidence,
+                 klop::KeyDetector::formatAscii (result->key.relativeKey()).toRawUTF8(),
+                 result->key.tuningCents,
+                 result->startOffsetMs,
                  result->wavFile.getFullPathName().toRawUTF8(), (long long) result->wavFile.getSize(),
                  result->mp3File.getFullPathName().toRawUTF8(), (long long) result->mp3File.getSize());
     return 0;
@@ -86,10 +92,13 @@ int align (const juce::File& file)
 
     const auto sr = reader->sampleRate;
     const auto bpm = klop::BpmDetector::analyse (mono.data(), length, sr);
+    const auto key = klop::KeyDetector::analyse (mono.data(), length, sr);
     const auto s = klop::BeatAligner::findStart (mono.data(), length, sr, bpm.rawBpm);
 
-    std::printf ("%s\n  bpm %.3f (refined %.3f)  first sound %.4fs  grid beat %.4fs  start %.4fs (%+.1f ms)  %s\n",
-                 file.getFileName().toRawUTF8(), bpm.rawBpm, s.refinedBpm, s.firstSoundSeconds,
+    std::printf ("%s\n  bpm %.3f (refined %.3f)  key %s (conf %.2f)  first sound %.4fs  grid beat %.4fs  start %.4fs (%+.1f ms)  %s\n",
+                 file.getFileName().toRawUTF8(), bpm.rawBpm, s.refinedBpm,
+                 klop::KeyDetector::formatAscii (key).toRawUTF8(), key.confidence,
+                 s.firstSoundSeconds,
                  s.gridAnchorSeconds, s.startSample / sr, s.startSample * 1000.0 / sr,
                  s.firstSoundOnGrid ? "on-grid" : "grid-snap");
     return 0;
@@ -123,20 +132,26 @@ int main (int argc, char* argv[])
     for (int i = 1; i < argc; ++i)
     {
         const juce::File file (juce::File::getCurrentWorkingDirectory().getChildFile (juce::String::fromUTF8 (argv[i])));
-        juce::String error;
-        const auto r = klop::BpmDetector::analyseFile (file, &error);
+        juce::String bpmError, keyError;
+        const auto r = klop::BpmDetector::analyseFile (file, &bpmError);
+        const auto k = klop::KeyDetector::analyseFile (file, &keyError);
 
-        if (! r.isValid())
+        if (! r.isValid() && ! k.isValid())
         {
-            std::printf ("%s: %s\n", file.getFileName().toRawUTF8(), error.toRawUTF8());
+            std::printf ("%s: %s\n", file.getFileName().toRawUTF8(), bpmError.toRawUTF8());
             ++failures;
             continue;
         }
 
-        std::printf ("%s: %s BPM (raw %.3f, confidence %.2f)\n",
+        const auto bpmStr = r.isValid() ? klop::BpmDetector::formatBpm (r.bpm) + " BPM" : juce::String ("--- BPM");
+        std::printf ("%s: %s (raw %.3f, conf %.2f) | key %s (conf %.2f, rel %s, tuning %+.0fc)\n",
                      file.getFileName().toRawUTF8(),
-                     klop::BpmDetector::formatBpm (r.bpm).toRawUTF8(),
-                     r.rawBpm, r.confidence);
+                     bpmStr.toRawUTF8(),
+                     r.rawBpm, r.confidence,
+                     klop::KeyDetector::formatAscii (k).toRawUTF8(),
+                     k.confidence,
+                     klop::KeyDetector::formatAscii (k.relativeKey()).toRawUTF8(),
+                     k.tuningCents);
     }
 
     return failures == 0 ? 0 : 1;

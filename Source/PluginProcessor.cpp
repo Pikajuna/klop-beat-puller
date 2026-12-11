@@ -103,6 +103,7 @@ void KlopBeatPullerProcessor::setCurrentBeat (const klop::FetchResult& result, d
         const juce::ScopedLock sl (beatLock);
         currentBeat = result;
         bpmMultiplier = multiplier;
+        useRelativeKey = false;
     }
     loadPreviewFile (result.wavFile.existsAsFile() ? result.wavFile : result.mp3File);
 }
@@ -128,6 +129,27 @@ void KlopBeatPullerProcessor::multiplyDisplayBpm (double factor)
     const double next = currentBeat->bpm.bpm * bpmMultiplier * factor;
     if (next >= 30.0 && next <= 400.0)
         bpmMultiplier *= factor;
+}
+
+klop::KeyResult KlopBeatPullerProcessor::getDisplayKey() const
+{
+    const juce::ScopedLock sl (beatLock);
+    if (! currentBeat || ! currentBeat->key.isValid())
+        return {};
+    return useRelativeKey ? currentBeat->key.relativeKey() : currentBeat->key;
+}
+
+bool KlopBeatPullerProcessor::isUsingRelativeKey() const
+{
+    const juce::ScopedLock sl (beatLock);
+    return useRelativeKey;
+}
+
+void KlopBeatPullerProcessor::toggleRelativeKey()
+{
+    const juce::ScopedLock sl (beatLock);
+    if (currentBeat && currentBeat->key.isValid())
+        useRelativeKey = ! useRelativeKey;
 }
 
 // =============================================================================
@@ -182,6 +204,12 @@ void KlopBeatPullerProcessor::getStateInformation (juce::MemoryBlock& destData)
             state.setProperty ("rawBpm", currentBeat->bpm.rawBpm, nullptr);
             state.setProperty ("confidence", currentBeat->bpm.confidence, nullptr);
             state.setProperty ("multiplier", bpmMultiplier, nullptr);
+            state.setProperty ("keyRoot", currentBeat->key.rootPitchClass, nullptr);
+            state.setProperty ("keyMode", (int) currentBeat->key.mode, nullptr);
+            state.setProperty ("keyConfidence", currentBeat->key.confidence, nullptr);
+            state.setProperty ("keyRelativeMargin", currentBeat->key.relativeMargin, nullptr);
+            state.setProperty ("keyTuningCents", currentBeat->key.tuningCents, nullptr);
+            state.setProperty ("useRelativeKey", useRelativeKey, nullptr);
             state.setProperty ("startOffsetMs", currentBeat->startOffsetMs, nullptr);
         }
     }
@@ -208,11 +236,17 @@ void KlopBeatPullerProcessor::setStateInformation (const void* data, int sizeInB
     r.bpm.bpm = (double) state["bpm"];
     r.bpm.rawBpm = (double) state["rawBpm"];
     r.bpm.confidence = (double) state["confidence"];
+    r.key.rootPitchClass = (int) state.getProperty ("keyRoot", -1);
+    r.key.mode = (int) state.getProperty ("keyMode", 0) == 1 ? klop::KeyMode::major : klop::KeyMode::minor;
+    r.key.confidence = (double) state.getProperty ("keyConfidence", 0.0);
+    r.key.relativeMargin = (double) state.getProperty ("keyRelativeMargin", 0.0);
+    r.key.tuningCents = (double) state.getProperty ("keyTuningCents", 0.0);
     r.startOffsetMs = (double) state["startOffsetMs"];
 
     const juce::ScopedLock sl (beatLock);
     currentBeat = r;
     bpmMultiplier = state.getProperty ("multiplier", 1.0);
+    useRelativeKey = (bool) state.getProperty ("useRelativeKey", false);
     previewNeedsReload = true; // picked up on the message thread by pollFetcher()
 }
 

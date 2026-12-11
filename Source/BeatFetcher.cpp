@@ -228,6 +228,15 @@ bool BeatFetcher::runJob (juce::String& error)
     const auto bpm = BpmDetector::analyse (mono.data(), (int) mono.size(), sampleRate);
     const juce::String bpmError = bpm.isValid() ? juce::String() : juce::String ("no steady beat found");
 
+    if (threadShouldExit())
+        return false;
+
+    setStatus (State::analysing, 0.84, "Detecting key & scale...");
+    const auto key = KeyDetector::analyse (mono.data(), (int) mono.size(), sampleRate);
+
+    if (threadShouldExit())
+        return false;
+
     juce::int64 startSample = 0;
     if (jobConfig.autoTrim && bpm.isValid())
     {
@@ -278,13 +287,19 @@ bool BeatFetcher::runJob (juce::String& error)
         return false;
     }
 
-    const auto bpmTag = bpm.isValid() ? " [" + BpmDetector::formatBpm (bpm.bpm) + " BPM]" : juce::String();
-    const auto stem = uniqueStem (jobConfig.outputDir, title + bpmTag);
+    juce::StringArray tagParts;
+    if (bpm.isValid())
+        tagParts.add (BpmDetector::formatBpm (bpm.bpm) + " BPM");
+    if (key.isValid())
+        tagParts.add (KeyDetector::formatFileTag (key));
+    const auto metaTag = tagParts.isEmpty() ? juce::String() : " [" + tagParts.joinIntoString (" - ") + "]";
+    const auto stem = uniqueStem (jobConfig.outputDir, title + metaTag);
 
     FetchResult result;
     result.title = title;
     result.sourceUrl = jobUrl;
     result.bpm = bpm;
+    result.key = key;
     result.startOffsetMs = startSample * 1000.0 / sampleRate;
     result.wavFile = jobConfig.outputDir.getChildFile (stem + ".wav");
     result.mp3File = jobConfig.outputDir.getChildFile (stem + ".mp3");
@@ -297,6 +312,8 @@ bool BeatFetcher::runJob (juce::String& error)
 
     juce::String message = bpm.isValid() ? "Done - " + BpmDetector::formatBpm (bpm.bpm) + " BPM"
                                          : "Done - " + bpmError;
+    if (key.isValid())
+        message << " / " << KeyDetector::formatAscii (key);
     if (startSample > 0)
         message << ", trimmed " << juce::roundToInt (result.startOffsetMs) << " ms";
     else if (startSample < 0)
