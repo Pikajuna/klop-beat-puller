@@ -64,6 +64,7 @@ private:
     juce::TextButton doubleButton { "2x" };
     juce::TextButton copyButton { "Copy" };
     juce::TextButton relKeyButton { "Rel Key" };
+    juce::TextButton sendAtButton { "To Auto-Tune" };
     juce::Label tempoHint;
     juce::Label trimInfo;
 

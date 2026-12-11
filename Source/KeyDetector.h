@@ -1,6 +1,7 @@
 #pragma once
 
 #include <juce_core/juce_core.h>
+#include <array>
 
 namespace klop
 {
@@ -91,6 +92,9 @@ public:
 
     /** Compact filename tag e.g. "F#m", "Bb", "Cm", "G". */
     static juce::String formatFileTag (const KeyResult& key);
+
+    /** Returns the 7 ascending MIDI note numbers (starting at C3..B3) for the detected scale. */
+    static std::array<int, 7> scaleMidiNotes (const KeyResult& key, int baseOctaveMidi = 48) noexcept;
 };
 
 } // namespace klop

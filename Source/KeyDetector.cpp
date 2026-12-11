@@ -535,4 +535,20 @@ juce::String KeyDetector::formatFileTag (const KeyResult& key)
          + (key.mode == KeyMode::major ? "" : "m");
 }
 
+std::array<int, 7> KeyDetector::scaleMidiNotes (const KeyResult& key, int baseOctaveMidi) noexcept
+{
+    static constexpr std::array<int, 7> kMajorIntervals { 0, 2, 4, 5, 7, 9, 11 };
+    static constexpr std::array<int, 7> kMinorIntervals { 0, 2, 3, 5, 7, 8, 10 };
+
+    std::array<int, 7> notes {};
+    if (! key.isValid())
+        return notes;
+
+    const auto& intervals = (key.mode == KeyMode::major) ? kMajorIntervals : kMinorIntervals;
+    const int root = baseOctaveMidi + key.rootPitchClass;
+    for (size_t i = 0; i < 7; ++i)
+        notes[i] = root + intervals[i];
+    return notes;
+}
+
 } // namespace klop

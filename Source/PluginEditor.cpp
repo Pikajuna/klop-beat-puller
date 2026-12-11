@@ -107,15 +107,17 @@ KlopBeatPullerEditor::KlopBeatPullerEditor (KlopBeatPullerProcessor& p)
     addAndMakeVisible (urlBox);
 
     for (auto* b : { &pasteButton, &pullButton, &halfButton, &doubleButton, &copyButton,
-                     &relKeyButton, &playButton, &folderButton, &outputButton, &toolsButton })
+                     &relKeyButton, &sendAtButton, &playButton, &folderButton, &outputButton, &toolsButton })
     {
         b->setMouseCursor (juce::MouseCursor::PointingHandCursor);
         addAndMakeVisible (*b);
     }
 
-    // Primary CTA: high-contrast inverted white button with black ink text
+    // Primary CTAs: high-contrast inverted white buttons with black ink text
     pullButton.setColour (juce::TextButton::buttonColourId, palette::white);
     pullButton.setColour (juce::TextButton::textColourOffId, palette::ink);
+    sendAtButton.setColour (juce::TextButton::buttonColourId, palette::white);
+    sendAtButton.setColour (juce::TextButton::textColourOffId, palette::ink);
     playButton.setColour (juce::TextButton::buttonColourId, palette::tileWav);
 
     pasteButton.onClick = [this] { urlBox.setText (juce::SystemClipboard::getTextFromClipboard().trim()); };
@@ -137,6 +139,18 @@ KlopBeatPullerEditor::KlopBeatPullerEditor (KlopBeatPullerProcessor& p)
     };
     relKeyButton.onClick = [this] { processor.toggleRelativeKey(); refresh(); };
     relKeyButton.setTooltip ("Toggle between the detected key and its relative major / minor");
+    sendAtButton.onClick = [this]
+    {
+        const auto key = processor.getDisplayKey();
+        if (processor.sendKeyToAutoTune())
+        {
+            localError.clear();
+            statusLabel.setText ("SENT " + klop::KeyDetector::formatDisplay (key) + " TO MIDI OUT (AUTO-TUNE LEARN SCALE)",
+                                 juce::dontSendNotification);
+            statusLabel.setColour (juce::Label::textColourId, palette::white);
+        }
+    };
+    sendAtButton.setTooltip ("Send the 7 scale notes via MIDI Out to Auto-Tune Pro/Artist (match FL Wrapper MIDI ports & click Learn Scale)");
 
     playButton.onClick = [this] { processor.togglePreview(); refresh(); };
     folderButton.onClick = [this]
@@ -328,7 +342,7 @@ void KlopBeatPullerEditor::resized()
 
     // Two-column hero readout: BPM (left) | Key & Scale (right)
     auto readoutRow = panel.removeFromTop (54);
-    const int leftColW = 304;
+    const int leftColW = 266;
     bpmArea = readoutRow.removeFromLeft (leftColW);
     dividerArea = readoutRow.removeFromLeft (px);
     readoutRow.removeFromLeft (16);
@@ -339,14 +353,16 @@ void KlopBeatPullerEditor::resized()
     // Compact action row aligned under BPM and Key columns
     auto controlsRow = panel.removeFromTop (32);
     auto leftControls = controlsRow.removeFromLeft (leftColW);
-    halfButton.setBounds (leftControls.removeFromLeft (68));
-    leftControls.removeFromLeft (8);
-    doubleButton.setBounds (leftControls.removeFromLeft (62));
-    leftControls.removeFromLeft (8);
-    copyButton.setBounds (leftControls.removeFromLeft (84));
+    halfButton.setBounds (leftControls.removeFromLeft (64));
+    leftControls.removeFromLeft (6);
+    doubleButton.setBounds (leftControls.removeFromLeft (56));
+    leftControls.removeFromLeft (6);
+    copyButton.setBounds (leftControls.removeFromLeft (76));
 
     controlsRow.removeFromLeft (px + 16);
-    relKeyButton.setBounds (controlsRow.removeFromLeft (168));
+    relKeyButton.setBounds (controlsRow.removeFromLeft (134));
+    controlsRow.removeFromLeft (8);
+    sendAtButton.setBounds (controlsRow);
 
     panel.removeFromTop (10);
     tempoHint.setBounds (panel.removeFromTop (16));
@@ -442,6 +458,7 @@ void KlopBeatPullerEditor::refresh()
         b->setEnabled (bpm > 0.0);
 
     relKeyButton.setEnabled (key.isValid());
+    sendAtButton.setEnabled (key.isValid());
     if (key.isValid())
     {
         const auto rel = key.relativeKey();

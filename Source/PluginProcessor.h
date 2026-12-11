@@ -25,7 +25,7 @@ public:
 
     const juce::String getName() const override { return JucePlugin_Name; }
     bool acceptsMidi() const override { return false; }
-    bool producesMidi() const override { return false; }
+    bool producesMidi() const override { return true; }
     bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override { return 0.0; }
 
@@ -52,6 +52,9 @@ public:
     klop::KeyResult getDisplayKey() const; // detected key or its relative major/minor
     bool isUsingRelativeKey() const;
     void toggleRelativeKey();
+
+    /** Queues a 7-note MIDI scale burst on the plugin's MIDI output (for Auto-Tune Learn Scale). */
+    bool sendKeyToAutoTune();
 
     double getHostBpm() const noexcept { return hostBpm.load(); }
 
@@ -83,6 +86,25 @@ private:
     std::atomic<bool> previewNeedsReload { false };
 
     std::atomic<double> hostBpm { 0.0 };
+
+    // Lock-free MIDI scale burst trigger (message thread -> audio thread)
+    std::atomic<juce::uint32> pendingMidiScaleToken { 0 };
+    juce::uint32 midiSendCounter = 0;
+
+    // Audio-thread-only state for emitting the 7-note scale burst
+    struct MidiScaleBurst
+    {
+        juce::uint32 lastToken = 0;
+        bool active = false;
+        std::array<int, 7> notes {};
+        std::array<bool, 7> onSent {};
+        std::array<bool, 7> offSent {};
+        juce::int64 elapsedSamples = 0;
+        juce::int64 stepSamples = 1102;
+        juce::int64 holdSamples = 3528;
+    };
+    MidiScaleBurst midiBurst;
+    double currentSampleRate = 44100.0;
 
     juce::AudioFormatManager formatManager;
     juce::AudioTransportSource transport;

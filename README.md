@@ -48,6 +48,16 @@ A Standalone exe is also built (`KlopBeatPuller_Standalone`) for testing outside
 3. When done: drag **MP3** or **WAV** onto Playlist Track 1. WAV is sample-accurate; MP3 has a few ms of encoder padding at the start.
 4. **Copy** → click FL's tempo display → paste. If the tempo looks half/double, use **1/2x** / **2x**.
 5. Use the detected key (e.g. **F# MIN**) for FL's Piano Roll scale highlighting or pitch correction; use **Rel ...** to flip to the relative major/minor when ambiguous.
+6. **To Auto-Tune** sends the 7 scale notes via MIDI Out to Antares Auto-Tune Pro / Artist (or FL Pitcher / Waves Tune).
+
+### Send to Auto-Tune (one-time FL Studio MIDI routing)
+
+Antares Auto-Key's native link is closed/proprietary, so Klop Beat Puller uses standard
+VST3 MIDI Output to feed Auto-Tune's **Learn Scale from MIDI**:
+
+1. In Klop Beat Puller's FL Wrapper (**Gear → Plug**), set **MIDI Output Port** (e.g. `5`).
+2. In Auto-Tune Pro / Artist's FL Wrapper (**Gear → Plug**), set **MIDI Input Port** to the same port (`5`).
+3. In Auto-Tune, click **Learn Scale from MIDI**, then click **To Auto-Tune** in Klop Beat Puller — all 7 notes of the detected major/minor scale are transmitted cleanly over MIDI.
 
 The last pulled beat is saved with the FL project.
 

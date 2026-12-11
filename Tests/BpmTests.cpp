@@ -360,5 +360,18 @@ int main()
     }
     std::printf ("%d key detection failures\n", keyFailures);
 
+    // ---- MIDI scale note generation (Send to Auto-Tune) ---------------------
+    {
+        klop::KeyResult cMaj; cMaj.rootPitchClass = 0; cMaj.mode = klop::KeyMode::major;
+        const auto cNotes = klop::KeyDetector::scaleMidiNotes (cMaj, 48);
+        const std::array<int, 7> wantC { 48, 50, 52, 53, 55, 57, 59 };
+        if (cNotes != wantC) ++keyFailures;
+
+        klop::KeyResult fsMin; fsMin.rootPitchClass = 6; fsMin.mode = klop::KeyMode::minor;
+        const auto fsNotes = klop::KeyDetector::scaleMidiNotes (fsMin, 48);
+        const std::array<int, 7> wantFs { 54, 56, 57, 59, 61, 62, 64 };
+        if (fsNotes != wantFs) ++keyFailures;
+    }
+
     return (octave == 0 && wrong == 0 && alignFailures == 0 && keyFailures == 0) ? 0 : 1;
 }

@@ -43,7 +43,7 @@ juce_add_plugin(KlopBeatPuller
     FORMATS                  VST3 Standalone
     IS_SYNTH                 TRUE
     NEEDS_MIDI_INPUT         FALSE
-    NEEDS_MIDI_OUTPUT        FALSE
+    NEEDS_MIDI_OUTPUT        TRUE
     IS_MIDI_EFFECT           FALSE
     EDITOR_WANTS_KEYBOARD_FOCUS TRUE
     COPY_PLUGIN_AFTER_BUILD  FALSE

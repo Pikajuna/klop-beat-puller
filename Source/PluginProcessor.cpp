@@ -31,11 +31,15 @@ KlopBeatPullerProcessor::~KlopBeatPullerProcessor()
 // =============================================================================
 void KlopBeatPullerProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
+    currentSampleRate = sampleRate > 0.0 ? sampleRate : 44100.0;
+    midiBurst.stepSamples = std::max<juce::int64> (1, (juce::int64) std::llround (currentSampleRate * 0.025));
+    midiBurst.holdSamples = std::max<juce::int64> (1, (juce::int64) std::llround (currentSampleRate * 0.080));
     transport.prepareToPlay (samplesPerBlock, sampleRate);
 }
 
 void KlopBeatPullerProcessor::releaseResources()
 {
+    midiBurst.active = false;
     transport.releaseResources();
 }
 
@@ -57,6 +61,65 @@ void KlopBeatPullerProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
 
     buffer.clear();
     transport.getNextAudioBlock (juce::AudioSourceChannelInfo (buffer));
+
+    // ---- MIDI scale burst output (Send to Auto-Tune) ------------------------
+    const int numSamples = buffer.getNumSamples();
+    const auto token = pendingMidiScaleToken.load (std::memory_order_acquire);
+    if (token != 0 && token != midiBurst.lastToken)
+    {
+        // End any still-sounding notes from an overlapping trigger so notes never stick.
+        if (midiBurst.active)
+        {
+            for (size_t i = 0; i < 7; ++i)
+                if (midiBurst.onSent[i] && ! midiBurst.offSent[i])
+                    midi.addEvent (juce::MidiMessage::noteOff (1, midiBurst.notes[i]), 0);
+        }
+
+        klop::KeyResult key;
+        key.rootPitchClass = (int) (token & 0x0Fu);
+        key.mode = ((token >> 4) & 0x01u) != 0 ? klop::KeyMode::major : klop::KeyMode::minor;
+
+        midiBurst.lastToken = token;
+        midiBurst.notes = klop::KeyDetector::scaleMidiNotes (key, 48);
+        midiBurst.onSent.fill (false);
+        midiBurst.offSent.fill (false);
+        midiBurst.elapsedSamples = 0;
+        midiBurst.active = key.isValid();
+    }
+
+    if (midiBurst.active && numSamples > 0)
+    {
+        const juce::int64 blockStart = midiBurst.elapsedSamples;
+        const juce::int64 blockEnd = blockStart + numSamples;
+        bool anyRemaining = false;
+
+        for (size_t i = 0; i < 7; ++i)
+        {
+            const juce::int64 onAt = (juce::int64) i * midiBurst.stepSamples;
+            const juce::int64 offAt = onAt + midiBurst.holdSamples;
+
+            if (! midiBurst.onSent[i] && onAt < blockEnd)
+            {
+                const int offset = (int) juce::jlimit<juce::int64> (0, numSamples - 1, onAt - blockStart);
+                midi.addEvent (juce::MidiMessage::noteOn (1, midiBurst.notes[i], (juce::uint8) 100), offset);
+                midiBurst.onSent[i] = true;
+            }
+
+            if (midiBurst.onSent[i] && ! midiBurst.offSent[i] && offAt < blockEnd)
+            {
+                const int offset = (int) juce::jlimit<juce::int64> (0, numSamples - 1, offAt - blockStart);
+                midi.addEvent (juce::MidiMessage::noteOff (1, midiBurst.notes[i]), offset);
+                midiBurst.offSent[i] = true;
+            }
+
+            if (! midiBurst.offSent[i])
+                anyRemaining = true;
+        }
+
+        midiBurst.elapsedSamples = blockEnd;
+        if (! anyRemaining)
+            midiBurst.active = false;
+    }
 }
 
 juce::AudioProcessorEditor* KlopBeatPullerProcessor::createEditor()
@@ -150,6 +213,23 @@ void KlopBeatPullerProcessor::toggleRelativeKey()
     const juce::ScopedLock sl (beatLock);
     if (currentBeat && currentBeat->key.isValid())
         useRelativeKey = ! useRelativeKey;
+}
+
+bool KlopBeatPullerProcessor::sendKeyToAutoTune()
+{
+    const auto key = getDisplayKey();
+    if (! key.isValid())
+        return false;
+
+    ++midiSendCounter;
+    if (midiSendCounter == 0)
+        ++midiSendCounter;
+
+    const juce::uint32 token = (midiSendCounter << 8)
+                             | ((key.mode == klop::KeyMode::major ? 1u : 0u) << 4)
+                             | ((juce::uint32) key.rootPitchClass & 0x0Fu);
+    pendingMidiScaleToken.store (token, std::memory_order_release);
+    return true;
 }
 
 // =============================================================================
