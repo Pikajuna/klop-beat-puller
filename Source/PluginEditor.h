@@ -63,6 +63,7 @@ private:
     juce::TextButton halfButton { "1/2x" };
     juce::TextButton doubleButton { "2x" };
     juce::TextButton copyButton { "Copy" };
+    juce::TextButton relKeyButton { "Rel Key" };
     juce::Label tempoHint;
     juce::Label trimInfo;
 
@@ -77,8 +78,10 @@ private:
     juce::Label toolsLabel;
 
     juce::Image background;
-    juce::Rectangle<int> headerArea, resultArea, bpmArea, spinnerArea;
+    juce::Rectangle<int> headerArea, resultArea, bpmArea, keyArea, dividerArea, spinnerArea;
     juce::String bpmText { "---" };
+    juce::String keyRootText { "---" };
+    juce::String keyModeText;
     bool busy = false;
 
     std::unique_ptr<juce::FileChooser> chooser;

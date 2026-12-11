@@ -5,7 +5,7 @@ using namespace pixel;
 PixelLookAndFeel::PixelLookAndFeel()
 {
     setColourScheme ({ palette::night, palette::panel, palette::panel, palette::line, palette::text,
-                       palette::orange, palette::text, palette::orange, palette::text });
+                       palette::white, palette::ink, palette::white, palette::ink });
 
     setColour (juce::TextButton::buttonColourId, palette::panelHi);
     setColour (juce::TextButton::textColourOffId, palette::text);
@@ -18,27 +18,31 @@ void PixelLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& b,
 {
     auto r = snap (b.getLocalBounds(), px);
     const bool enabled = b.isEnabled();
+    const bool isLight = enabled && base.getBrightness() > 0.65f;
 
     juce::Colour fill = enabled ? base : palette::panel;
     if (enabled && highlighted && ! down)
-        fill = fill.brighter (0.18f);
+        fill = isLight ? fill.darker (0.10f) : fill.brighter (0.18f);
 
     if (down)
     {
         // pressed: sink by one pixel, swap the bevel
         g.setColour (palette::ink);
         g.fillRect (r.removeFromTop (px));
-        drawBevelBox (g, r, fill.darker (0.15f), fill.darker (0.6f), fill.brighter (0.3f), palette::ink, px);
+        drawBevelBox (g, r, fill.darker (0.15f), fill.darker (0.55f),
+                      isLight ? palette::white : fill.brighter (0.3f), palette::ink, px);
         return;
     }
 
     // drop shadow under the button
     g.setColour (palette::ink);
     g.fillRect (r.removeFromBottom (px).reduced (px, 0));
-    drawBevelBox (g, r, fill, fill.brighter (0.55f), fill.darker (0.55f), palette::ink, px);
+    const auto lightEdge = isLight ? palette::white : fill.brighter (0.45f);
+    const auto darkEdge  = isLight ? palette::mid   : fill.darker (0.55f);
+    drawBevelBox (g, r, fill, lightEdge, darkEdge, palette::ink, px);
 
     if (! enabled)
-        fillDither (g, r.reduced (px * 2), palette::panel, palette::ink, 0.25f, px);
+        fillDither (g, r.reduced (px * 2), palette::panel, palette::ink, 0.30f, px);
 }
 
 void PixelLookAndFeel::drawButtonText (juce::Graphics& g, juce::TextButton& b, bool, bool down)
@@ -47,10 +51,14 @@ void PixelLookAndFeel::drawButtonText (juce::Graphics& g, juce::TextButton& b, b
     if (down)
         r = r.withTrimmedTop (2 * px);
 
-    const auto colour = b.isEnabled() ? b.findColour (juce::TextButton::textColourOffId) : palette::dim.darker (0.3f);
+    const auto bg = b.findColour (juce::TextButton::buttonColourId);
+    const bool isLightBg = b.isEnabled() && bg.getBrightness() > 0.65f;
+    const auto colour = b.isEnabled() ? b.findColour (juce::TextButton::textColourOffId) : palette::line;
     const int scale = textWidth (b.getButtonText(), 2) <= r.getWidth() - 8 ? 2 : 1;
-    drawTextIn (g, b.getButtonText().toUpperCase(), r, scale, juce::Justification::centred, colour,
-                b.isEnabled() ? std::optional<juce::Colour> (palette::ink.withAlpha (0.6f)) : std::nullopt);
+    const auto shadow = (b.isEnabled() && ! isLightBg)
+                            ? std::optional<juce::Colour> (palette::ink.withAlpha (0.65f))
+                            : std::nullopt;
+    drawTextIn (g, b.getButtonText().toUpperCase(), r, scale, juce::Justification::centred, colour, shadow);
 }
 
 void PixelLookAndFeel::drawToggleButton (juce::Graphics& g, juce::ToggleButton& b, bool highlighted, bool)
@@ -59,12 +67,12 @@ void PixelLookAndFeel::drawToggleButton (juce::Graphics& g, juce::ToggleButton& 
     auto box = juce::Rectangle<int> (0, 0, 9 * px, 9 * px).withCentre ({ r.getX() + 6 * px, r.getCentreY() });
     box = snap (box, px);
 
-    drawBevelBox (g, box, palette::ink, palette::ink, palette::panelHi, highlighted ? palette::orange : palette::line, px);
+    drawBevelBox (g, box, palette::ink, palette::ink, palette::panelHi, highlighted ? palette::white : palette::line, px);
 
     if (b.getToggleState())
     {
         // pixel check mark
-        g.setColour (palette::green);
+        g.setColour (palette::white);
         const int x = box.getX(), y = box.getY();
         const int pts[][2] = { { 2, 4 }, { 3, 5 }, { 4, 6 }, { 5, 5 }, { 6, 4 }, { 7, 3 }, { 7, 2 } };
         for (const auto& p : pts)
@@ -115,7 +123,7 @@ void PixelLookAndFeel::drawProgressBar (juce::Graphics& g, juce::ProgressBar&, i
         const int start = pos < span ? pos : 2 * span - pos;
         for (int i = start; i < start + 4; ++i)
         {
-            g.setColour (palette::cyan);
+            g.setColour (palette::white);
             g.fillRect (inner.getX() + i * (segment + gap), inner.getY(), segment, inner.getHeight());
         }
         return;
@@ -126,8 +134,8 @@ void PixelLookAndFeel::drawProgressBar (juce::Graphics& g, juce::ProgressBar&, i
     {
         const auto seg = juce::Rectangle<int> (inner.getX() + i * (segment + gap), inner.getY(), segment, inner.getHeight());
         const float t = segments > 1 ? (float) i / (float) (segments - 1) : 0.0f;
-        fillDither (g, seg, palette::orange, palette::yellow, t, px);
-        g.setColour (juce::Colours::white.withAlpha (0.35f));
+        fillDither (g, seg, palette::dim, palette::white, t, px);
+        g.setColour (palette::white.withAlpha (0.45f));
         g.fillRect (seg.withHeight (px));
     }
 }
@@ -160,7 +168,7 @@ void PixelTextField::paint (juce::Graphics& g)
     const bool focused = hasKeyboardFocus (false);
     auto r = snap (getLocalBounds(), px);
 
-    drawBevelBox (g, r, palette::ink, palette::ink, palette::panelHi, focused ? palette::orange : palette::line, px);
+    drawBevelBox (g, r, palette::ink, palette::ink, palette::panelHi, focused ? palette::white : palette::line, px);
 
     auto area = r.reduced (6 * px, 0);
     const int scale = 2;
@@ -182,7 +190,7 @@ void PixelTextField::paint (juce::Graphics& g)
 
     if (allSelected && text.isNotEmpty())
     {
-        g.setColour (palette::orange);
+        g.setColour (palette::white);
         g.fillRect (area.getX() - px, y - 2 * px, tw + 2 * px, textHeight (scale) + 4 * px);
         drawText (g, visible, area.getX(), y, scale, palette::ink);
     }
@@ -193,7 +201,7 @@ void PixelTextField::paint (juce::Graphics& g)
 
     if (focused && caretOn)
     {
-        g.setColour (palette::yellow);
+        g.setColour (palette::white);
         g.fillRect (area.getX() + tw + (tw > 0 ? 2 * px : 0), y - px, 5 * scale, textHeight (scale) + 2 * px);
     }
 }

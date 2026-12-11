@@ -14,21 +14,19 @@ namespace pixel
 
 namespace palette
 {
-inline const juce::Colour ink      { 0xff07061a };
-inline const juce::Colour night    { 0xff120f33 };
-inline const juce::Colour dusk     { 0xff2b1d63 };
-inline const juce::Colour panel    { 0xff1d1948 };
-inline const juce::Colour panelHi  { 0xff34307a };
-inline const juce::Colour line     { 0xff5a52b8 };
-inline const juce::Colour text     { 0xfff3f1ff };
-inline const juce::Colour dim      { 0xff9690d4 };
-inline const juce::Colour orange   { 0xffff7a2f };
-inline const juce::Colour orangeLo { 0xffb8401a };
-inline const juce::Colour yellow   { 0xffffd23f };
-inline const juce::Colour cyan     { 0xff38e0d2 };
-inline const juce::Colour cyanLo   { 0xff17868f };
-inline const juce::Colour red      { 0xffff4f6d };
-inline const juce::Colour green    { 0xff74f08c };
+// 100% achromatic dark monochrome palette (black / charcoal / grey / white)
+inline const juce::Colour ink      { 0xff050505 };
+inline const juce::Colour night    { 0xff0c0c0c };
+inline const juce::Colour dusk     { 0xff1c1c1c };
+inline const juce::Colour panel    { 0xff141414 };
+inline const juce::Colour panelHi  { 0xff2b2b2b };
+inline const juce::Colour line     { 0xff4c4c4c };
+inline const juce::Colour mid      { 0xff707070 };
+inline const juce::Colour dim      { 0xff989898 };
+inline const juce::Colour text     { 0xffe8e8e8 };
+inline const juce::Colour white    { 0xffffffff };
+inline const juce::Colour tileWav  { 0xff2d2d2d };
+inline const juce::Colour tileMp3  { 0xff1f1f1f };
 } // namespace palette
 
 // ---- text -------------------------------------------------------------------

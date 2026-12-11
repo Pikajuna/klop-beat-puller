@@ -45,6 +45,11 @@ int main (int argc, char* argv[])
         state.setProperty ("mp3", juce::String::fromUTF8 (argv[3]), nullptr);
         state.setProperty ("bpm", juce::String (argv[4]).getDoubleValue(), nullptr);
         state.setProperty ("confidence", 1.0, nullptr);
+        state.setProperty ("keyRoot", argc >= 8 ? juce::String (argv[7]).getIntValue() : 6, nullptr); // default F#
+        state.setProperty ("keyMode", argc >= 9 ? juce::String (argv[8]).getIntValue() : 0, nullptr); // default minor
+        state.setProperty ("keyConfidence", 0.85, nullptr);
+        state.setProperty ("keyRelativeMargin", 0.03, nullptr);
+        state.setProperty ("keyTuningCents", 0.0, nullptr);
         state.setProperty ("startOffsetMs", juce::String (argv[5]).getDoubleValue(), nullptr);
         state.setProperty ("title", juce::String::fromUTF8 (argv[6]), nullptr);
 

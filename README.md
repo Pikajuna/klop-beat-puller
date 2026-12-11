@@ -1,11 +1,12 @@
 # Klop Beat Puller
 
 VST3 instrument for FL Studio. Paste a YouTube link → it downloads the audio,
-detects the BPM, and gives you an MP3 / WAV tile you drag onto Playlist Track 1.
+detects the BPM and musical key/scale, and gives you an MP3 / WAV tile you drag
+onto Playlist Track 1.
 
 ```
-URL ─► yt-dlp (best audio → WAV) ─► BPM detector ─► ffmpeg (WAV → MP3 320k)
-     ─► <Music>\Klop Beat Puller\<title> [140 BPM].mp3 / .wav ─► drag into FL
+URL ─► yt-dlp (best audio → WAV) ─► BPM + key detector ─► ffmpeg (WAV → MP3 320k)
+     ─► <Music>\Klop Beat Puller\<title> [140 BPM - F#m].mp3 / .wav ─► drag into FL
 ```
 
 A VST3 plugin cannot place clips on the playlist or change the project tempo
@@ -45,7 +46,8 @@ A Standalone exe is also built (`KlopBeatPuller_Standalone`) for testing outside
 1. Channel Rack → **+** → *Klop Beat Puller* (it is a generator, so the Play preview sounds through its channel).
 2. Paste the link (**Paste** button or Ctrl+V) → **Pull**.
 3. When done: drag **MP3** or **WAV** onto Playlist Track 1. WAV is sample-accurate; MP3 has a few ms of encoder padding at the start.
-4. **Copy BPM** → click FL's tempo display → paste. If the tempo looks half/double, use **1/2x** / **2x**.
+4. **Copy** → click FL's tempo display → paste. If the tempo looks half/double, use **1/2x** / **2x**.
+5. Use the detected key (e.g. **F# MIN**) for FL's Piano Roll scale highlighting or pitch correction; use **Rel ...** to flip to the relative major/minor when ambiguous.
 
 The last pulled beat is saved with the FL project.
 
@@ -83,13 +85,27 @@ Synthetic tests: lead-ins of 25 ms – 1.234 s land within 0.01 ms; pickups with
 
 ## Look
 
-Pixel-art UI: hand-made 5×7 bitmap font (`Source/PixelArt.cpp`), Bayer 4×4 ordered
-dithering, notched bevel boxes, scanlines (`Source/PixelLookAndFeel.cpp`). Render it
-without a DAW:
+100% dark monochrome (black / white / grey) pixel-art UI: hand-made 5×7 bitmap font
+with a custom musical flat glyph (`Source/PixelArt.cpp`), Bayer 4×4 ordered dithering,
+notched bevel boxes, scanlines (`Source/PixelLookAndFeel.cpp`). Render it without a DAW:
 
 ```powershell
 .\build\UiSnapshot_artefacts\Release\UiSnapshot.exe .\snapshots
 ```
+
+## Key & scale detection
+
+`Source/KeyDetector.cpp` — detects all 24 major and minor keys tuned for modern beats:
+
+1. anti-aliased windowed-sinc downsample to ~11 kHz and 8192-point Hann STFT (~1.35 Hz/bin);
+2. local-prominence spectral peak picking with parabolic sub-bin interpolation to reject
+   broadband drum noise (snares, hats, claps);
+3. global A4 tuning-deviation estimation (handles pitched/detuned samples cleanly);
+4. dual-band tuned chromagram (harmonic mid-band + 808/bass root band) matched against
+   modern pop/beat major and minor profiles so natural-minor beats don't flip to relative major.
+
+Detected keys are tagged in output filenames (`<title> [140 BPM - F#m].wav`), shown next to
+BPM with a **Rel** toggle for the relative major/minor, and printed by `BpmCli`.
 
 ## BPM detection
 
@@ -119,15 +135,16 @@ Run the plugin's whole fetch job without FL (same code path as the Pull button):
 | File | Role |
 |---|---|
 | `Source/BpmDetector.*` | tempo estimation |
-| `Source/BeatFetcher.*` | background job: yt-dlp → BPM → trim → ffmpeg → move to output folder |
+| `Source/KeyDetector.*` | musical key & scale estimation (24 major / minor keys) |
+| `Source/BeatFetcher.*` | background job: yt-dlp → BPM & key → trim → ffmpeg → move to output folder |
 | `Source/BeatAligner.*` | finds where the beat grid starts (auto-trim) |
-| `Source/PixelArt.*`, `Source/PixelLookAndFeel.*` | pixel font, dithering, widgets, pixel text field |
+| `Source/PixelArt.*`, `Source/PixelLookAndFeel.*` | monochrome pixel font, dithering, widgets, pixel text field |
 | `Tools/UiSnapshot.cpp` | renders the editor to PNG |
 | `Source/ToolLocator.*` | finds yt-dlp / ffmpeg, app-data and output folders |
 | `Source/PluginProcessor.*` | preview playback, host tempo, saved state, settings |
-| `Source/PluginEditor.*` | UI, drag tiles |
-| `Tests/BpmTests.cpp` | synthetic drum loops at known tempos |
-| `Tools/BpmCli.cpp` | BPM of files on disk |
+| `Source/PluginEditor.*` | UI, drag tiles, BPM & key readouts |
+| `Tests/BpmTests.cpp` | synthetic tempo, alignment, and key detection tests |
+| `Tools/BpmCli.cpp` | BPM & key analysis of files on disk |
 
 ## Legal
 

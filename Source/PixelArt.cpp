@@ -84,6 +84,7 @@ constexpr Glyph kGlyphs[] = {
 };
 
 constexpr std::uint8_t kUnknown[7] = { 0x1F, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1F };
+constexpr std::uint8_t kFlatGlyph[7] = { 0x10, 0x10, 0x1C, 0x12, 0x12, 0x14, 0x18 }; // musical flat (U+266D)
 
 const std::uint8_t* glyphFor (juce::juce_wchar c)
 {
@@ -95,6 +96,8 @@ const std::uint8_t* glyphFor (juce::juce_wchar c)
         return t;
     }();
 
+    if (c == 0x266d)
+        return kFlatGlyph;
     if (c >= 'a' && c <= 'z')
         c -= 'a' - 'A';
     if (c >= 0 && c < 128 && table[(size_t) c] != nullptr)
@@ -161,7 +164,7 @@ const juce::Image& ditherTile (juce::Colour a, juce::Colour b, int level, int px
 bool canDraw (const juce::String& text)
 {
     for (auto it = text.getCharPointer(); ! it.isEmpty(); ++it)
-        if (*it < 32 || *it > 126)
+        if ((*it < 32 || *it > 126) && *it != 0x266d)
             return false;
     return true;
 }
