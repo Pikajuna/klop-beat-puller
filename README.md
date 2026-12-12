@@ -162,3 +162,8 @@ Run the plugin's whole fetch job without FL (same code path as the Pull button):
 Downloading from YouTube is against YouTube's Terms of Service, and most beats are
 copyrighted. Use this for material you own or have permission to use, and don't
 release music built on downloaded beats without a licence from the producer.
+
+## License
+
+Licensed under the [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0),
+matching JUCE 8's open-source license.
