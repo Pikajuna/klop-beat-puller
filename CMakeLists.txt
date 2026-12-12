@@ -119,5 +119,31 @@ target_link_libraries(UiSnapshot
 )
 set_target_properties(UiSnapshot PROPERTIES WIN32_EXECUTABLE FALSE)
 
+# GitHub banner generator: renders assets/banner.png (2560x840) and assets/social-preview.png (1280x640)
+juce_add_gui_app(BannerGen PRODUCT_NAME "BannerGen")
+target_sources(BannerGen PRIVATE
+    ${KLOP_CORE_SOURCES}
+    Source/PluginProcessor.cpp
+    Source/PluginEditor.cpp
+    Source/PixelArt.cpp
+    Source/PixelLookAndFeel.cpp
+    Tools/GenerateBanners.cpp
+)
+target_include_directories(BannerGen PRIVATE Source)
+target_compile_definitions(BannerGen PRIVATE
+    ${KLOP_COMMON_DEFS}
+    JUCE_STANDALONE_APPLICATION=1
+    JucePlugin_Name="Klop Beat Puller"
+)
+target_link_libraries(BannerGen
+    PRIVATE
+        juce::juce_audio_utils
+        juce::juce_dsp
+    PUBLIC
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_warning_flags
+)
+set_target_properties(BannerGen PROPERTIES WIN32_EXECUTABLE FALSE)
+
 enable_testing()
 add_test(NAME bpm_tests COMMAND BpmTests)

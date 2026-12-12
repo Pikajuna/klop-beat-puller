@@ -1,3 +1,5 @@
+![Klop Beat Puller — YouTube to FL Studio beat puller with BPM, key & bar-1 trim](assets/banner.png)
+
 # Klop Beat Puller
 
 VST3 instrument for FL Studio. Paste a YouTube link → it downloads the audio,
@@ -104,6 +106,13 @@ state; see `Source/PixelArt.cpp` and `Source/PixelLookAndFeel.cpp`). Render it w
 .\build\UiSnapshot_artefacts\Release\UiSnapshot.exe .\snapshots
 ```
 
+Regenerate the GitHub README banner (`assets/banner.png`) and Social Preview (`assets/social-preview.png`) from the live editor:
+
+```powershell
+cmake --build build --config Release --target BannerGen
+.\build\BannerGen_artefacts\Release\BannerGen.exe .\assets
+```
+
 ## Key & scale detection
 
 `Source/KeyDetector.cpp` — detects all 24 major and minor keys tuned for modern beats:
@@ -151,6 +160,7 @@ Run the plugin's whole fetch job without FL (same code path as the Pull button):
 | `Source/BeatAligner.*` | finds where the beat grid starts (auto-trim) |
 | `Source/PixelArt.*`, `Source/PixelLookAndFeel.*` | dark crimson terminal theme, animated `$` buttons, pixel mascot |
 | `Tools/UiSnapshot.cpp` | renders the editor to PNG |
+| `Tools/GenerateBanners.cpp` | generates the GitHub README banner (`2560×840`) and Social Preview (`1280×640`) |
 | `Source/ToolLocator.*` | finds yt-dlp / ffmpeg, app-data and output folders |
 | `Source/PluginProcessor.*` | preview playback, host tempo, saved state, settings |
 | `Source/PluginEditor.*` | UI, drag tiles, BPM & key readouts |
