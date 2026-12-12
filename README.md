@@ -95,9 +95,10 @@ Synthetic tests: lead-ins of 25 ms – 1.234 s land within 0.01 ms; pickups with
 
 ## Look
 
-100% dark monochrome (black / white / grey) pixel-art UI: hand-made 5×7 bitmap font
-with a custom musical flat glyph (`Source/PixelArt.cpp`), Bayer 4×4 ordered dithering,
-notched bevel boxes, scanlines (`Source/PixelLookAndFeel.cpp`). Render it without a DAW:
+Dark obsidian & crimson terminal UI (pure `#000000` background, `#0a0a0a` hairline
+cards, `#e1263d` crimson phosphor accents, monospace `$` terminal buttons with animated fill
+sweep, segmented red pixel progress bar, and an animated 14×10 pixel slime mascot in the idle
+state; see `Source/PixelArt.cpp` and `Source/PixelLookAndFeel.cpp`). Render it without a DAW:
 
 ```powershell
 .\build\UiSnapshot_artefacts\Release\UiSnapshot.exe .\snapshots
@@ -148,7 +149,7 @@ Run the plugin's whole fetch job without FL (same code path as the Pull button):
 | `Source/KeyDetector.*` | musical key & scale estimation (24 major / minor keys) |
 | `Source/BeatFetcher.*` | background job: yt-dlp → BPM & key → trim → ffmpeg → move to output folder |
 | `Source/BeatAligner.*` | finds where the beat grid starts (auto-trim) |
-| `Source/PixelArt.*`, `Source/PixelLookAndFeel.*` | monochrome pixel font, dithering, widgets, pixel text field |
+| `Source/PixelArt.*`, `Source/PixelLookAndFeel.*` | dark crimson terminal theme, animated `$` buttons, pixel mascot |
 | `Tools/UiSnapshot.cpp` | renders the editor to PNG |
 | `Source/ToolLocator.*` | finds yt-dlp / ffmpeg, app-data and output folders |
 | `Source/PluginProcessor.*` | preview playback, host tempo, saved state, settings |

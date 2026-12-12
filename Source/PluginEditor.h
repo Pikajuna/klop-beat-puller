@@ -3,13 +3,19 @@
 #include "PixelLookAndFeel.h"
 #include "PluginProcessor.h"
 
-/** A tile you drag out of the plugin onto FL Studio's playlist (or anywhere). */
+/**
+    Terminal-styled drag card: obsidian surface with hard crimson offset
+    shadow (3px 3px #1d0c10) that lifts on hover and squashes flat on press.
+    Drag out of the plugin directly onto FL Studio's playlist.
+*/
 class DragTile final : public juce::Component
 {
 public:
-    DragTile (juce::String formatName, juce::String subtitle, juce::Colour accent, juce::Colour accentDark);
+    DragTile (juce::String indexTag, juce::String formatName, juce::String subtitle);
 
     std::function<juce::File()> fileProvider;
+
+    bool tickAnimation (float dtSeconds);
 
     void paint (juce::Graphics&) override;
     void mouseEnter (const juce::MouseEvent&) override;
@@ -21,11 +27,11 @@ public:
 private:
     juce::File currentFile() const { return fileProvider ? fileProvider() : juce::File(); }
 
-    juce::String format, subtitle;
-    juce::Colour accent, accentDark;
+    juce::String tag, format, subtitle;
     bool hover = false;
     bool pressed = false;
     bool dragging = false;
+    float hoverAmt = 0.0f;
 };
 
 class KlopBeatPullerEditor final : public juce::AudioProcessorEditor,
@@ -46,48 +52,62 @@ private:
     void rebuildBackground();
     void chooseFolder (const juce::String& title, juce::File start, std::function<void (const juce::File&)> onChosen);
 
-    static void setupLabel (juce::Label&, int scale, juce::Colour, bool wrap = false);
+    void paintHeader (juce::Graphics&);
+    void paintStatusLine (juce::Graphics&);
+    void paintReadoutPanel (juce::Graphics&);
+    void paintHeroKey (juce::Graphics&, juce::Rectangle<int> area);
 
     KlopBeatPullerProcessor& processor;
     PixelLookAndFeel lnf;
 
     PixelTextField urlBox;
-    juce::TextButton pasteButton { "Paste" };
-    juce::TextButton pullButton { "Pull" };
+    TerminalButton pasteButton  { "Paste",        TerminalButton::Style::secondary };
+    TerminalButton pullButton   { "Pull",         TerminalButton::Style::primary };
 
     double progress = 0.0;
     juce::ProgressBar progressBar { progress };
-    juce::Label statusLabel;
 
-    juce::Label beatTitle;
-    juce::TextButton halfButton { "1/2x" };
-    juce::TextButton doubleButton { "2x" };
-    juce::TextButton copyButton { "Copy" };
-    juce::TextButton relKeyButton { "Rel Key" };
-    juce::TextButton sendAtButton { "To Auto-Tune" };
-    juce::Label tempoHint;
-    juce::Label trimInfo;
+    TerminalButton halfButton   { "1/2x",         TerminalButton::Style::secondary, true };
+    TerminalButton doubleButton { "2x",           TerminalButton::Style::secondary, true };
+    TerminalButton copyButton   { "Copy",         TerminalButton::Style::secondary, true };
+    TerminalButton relKeyButton { "Rel Key",      TerminalButton::Style::secondary, true };
+    TerminalButton sendAtButton { "Auto-Tune",    TerminalButton::Style::primary,   false };
 
     DragTile wavTile;
     DragTile mp3Tile;
 
-    juce::TextButton playButton { "Play" };
-    juce::TextButton folderButton { "Folder" };
-    juce::TextButton outputButton { "Output" };
-    juce::TextButton toolsButton { "Tools" };
+    TerminalButton playButton   { "Play",         TerminalButton::Style::secondary };
+    TerminalButton folderButton { "Folder",       TerminalButton::Style::secondary };
+    TerminalButton outputButton { "Output",       TerminalButton::Style::secondary };
+    TerminalButton toolsButton  { "Tools",        TerminalButton::Style::secondary };
     juce::ToggleButton trimToggle { "Auto-trim" };
-    juce::Label toolsLabel;
 
     juce::Image background;
-    juce::Rectangle<int> headerArea, resultArea, bpmArea, keyArea, dividerArea, spinnerArea;
+    juce::Rectangle<int> headerArea, toolsBadgeArea, statusArea, panelArea, panelBarArea, panelBodyArea,
+                         bpmCellArea, keyCellArea, panelFooterArea, mascotArea;
+
+    // Cached UI state for painting
+    bool hasBeat = false;
+    bool busy = false;
+    bool toolsOk = true;
+    juce::String toolsStatusText { "TOOLS OK" };
+    juce::String statusMessage { "ready // paste a youtube link to pull" };
+    juce::Colour statusColour;
+    bool statusIsError = false;
+    bool statusIsSuccess = false;
+
+    juce::String beatTitleText;
     juce::String bpmText { "---" };
     juce::String keyRootText { "---" };
     juce::String keyModeText;
-    bool busy = false;
+    juce::String hintText;
+    juce::Colour hintColour;
+    juce::String trimText;
 
     std::unique_ptr<juce::FileChooser> chooser;
-    juce::String localError; // validation error from the last Pull click
+    juce::String localError;
     int tick = 0;
+    float animSeconds = 0.0f;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (KlopBeatPullerEditor)
 };

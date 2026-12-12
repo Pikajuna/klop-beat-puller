@@ -1,63 +1,157 @@
 #include "PluginEditor.h"
 
+#include <cmath>
+
 using namespace pixel;
 
 namespace
 {
-constexpr int px = PixelLookAndFeel::px;
-constexpr int kWidth = 640;
-constexpr int kHeight = 516;
+constexpr int kWidth = 660;
+constexpr int kHeight = 578;
+constexpr int kTimerHz = 30;
+constexpr float kDt = 1.0f / (float) kTimerHz;
+
+/** Draws a crisp vector musical flat sign so flat keys never depend on font coverage. */
+void drawFlatGlyph (juce::Graphics& g, float x, float baselineY, float capHeight, juce::Colour colour)
+{
+    juce::Path p;
+    const float stemX = x + 1.5f;
+    const float stemTop = baselineY - capHeight * 0.92f;
+    const float stemBot = baselineY - capHeight * 0.05f;
+    const float bulgeW = capHeight * 0.34f;
+    const float midY = baselineY - capHeight * 0.44f;
+
+    p.startNewSubPath (stemX, stemTop);
+    p.lineTo (stemX, stemBot);
+    p.startNewSubPath (stemX, midY);
+    p.cubicTo (stemX + bulgeW * 1.15f, midY - capHeight * 0.14f,
+               stemX + bulgeW * 1.15f, stemBot - capHeight * 0.10f,
+               stemX, stemBot);
+
+    g.setColour (colour);
+    g.strokePath (p, juce::PathStrokeType (2.4f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+}
 } // namespace
 
 // =============================================================================
-DragTile::DragTile (juce::String formatName, juce::String sub, juce::Colour a, juce::Colour aDark)
-    : format (std::move (formatName)), subtitle (std::move (sub)), accent (a), accentDark (aDark)
+DragTile::DragTile (juce::String indexTag, juce::String formatName, juce::String sub)
+    : tag (std::move (indexTag)), format (std::move (formatName)), subtitle (std::move (sub))
 {
     setMouseCursor (juce::MouseCursor::DraggingHandCursor);
+}
+
+bool DragTile::tickAnimation (float dtSeconds)
+{
+    const bool ready = currentFile().existsAsFile();
+    const float target = (ready && hover && ! pressed) ? 1.0f : 0.0f;
+    const float rate = 9.0f;
+    if (std::abs (hoverAmt - target) > 0.002f)
+    {
+        hoverAmt = hoverAmt < target ? std::min (target, hoverAmt + dtSeconds * rate)
+                                     : std::max (target, hoverAmt - dtSeconds * rate);
+        repaint();
+        return true;
+    }
+    if (hoverAmt != target)
+    {
+        hoverAmt = target;
+        repaint();
+        return true;
+    }
+    return false;
 }
 
 void DragTile::paint (juce::Graphics& g)
 {
     const auto file = currentFile();
     const bool ready = file.existsAsFile();
-    auto r = snap (getLocalBounds(), px);
+    const float radius = 8.0f;
 
-    // shadow + sink when pressed
-    if (pressed && ready)
-        r = r.withTrimmedTop (px);
-    else
+    // Reserve margin inside bounds for (-2,-2) hover lift and (5,5) crimson offset shadow
+    auto base = getLocalBounds().toFloat().withTrimmedLeft (2.0f).withTrimmedTop (2.0f)
+                                          .withTrimmedRight (5.0f).withTrimmedBottom (6.0f);
+
+    float dx = 0.0f;
+    float dy = 0.0f;
+    float shOff = 3.0f;
+    if (ready)
     {
-        g.setColour (palette::ink);
-        g.fillRect (r.removeFromBottom (px).reduced (px, 0));
+        if (pressed)
+        {
+            dx = 2.0f;
+            dy = 2.0f;
+            shOff = 0.0f;
+        }
+        else
+        {
+            dx = -2.0f * hoverAmt;
+            dy = -2.0f * hoverAmt;
+            shOff = 3.0f + 2.0f * hoverAmt;
+        }
     }
 
-    const auto fill = ready ? (hover ? accentDark.brighter (0.14f) : accentDark) : palette::panel;
-    drawBevelBox (g, r, fill, ready ? accent : palette::panelHi, ready ? palette::ink : palette::ink,
-                  palette::ink, px);
+    auto card = base.translated (dx, dy);
 
-    if (ready)
-        fillDither (g, r.reduced (2 * px).removeFromBottom (r.getHeight() / 3), fill, palette::night, 0.45f, px);
-    else
-        fillDither (g, r.reduced (2 * px), palette::panel, palette::night, 0.5f, px);
+    // Hard crimson offset shadow (3px 3px #1d0c10 -> 5px 5px #3a1820 on hover)
+    if (ready && shOff > 0.2f)
+    {
+        g.setColour (palette::cardShadow.interpolatedWith (palette::cardShadowHover, hoverAmt));
+        g.fillRoundedRectangle (card.translated (shOff, shOff), radius);
+    }
+    else if (! ready)
+    {
+        g.setColour (palette::bg.withAlpha (0.7f));
+        g.fillRoundedRectangle (card.translated (2.0f, 2.0f), radius);
+    }
 
-    auto content = r.reduced (8 * px, 6 * px);
+    // Card surface & border
+    const auto fillCol = ready ? palette::surface.interpolatedWith (palette::surface2, hoverAmt)
+                               : palette::sunken;
+    const auto borderCol = ready ? palette::lineStrong.interpolatedWith (palette::cardBorderHover, hoverAmt)
+                                 : palette::line;
+    drawPanel (g, card, radius, fillCol, borderCol, ready);
 
-    // grip arrow ">>" on the right
-    auto grip = content.removeFromRight (20 * px);
-    drawTextIn (g, ">>", grip, 3, juce::Justification::centred, ready ? accent : palette::line, palette::ink);
+    auto inner = card.reduced (14.0f, 11.0f);
 
-    drawTextIn (g, format, content.removeFromTop (7 * 4), 4, juce::Justification::topLeft,
-                ready ? palette::white : palette::dim, palette::ink);
-    content.removeFromTop (4 * px);
-    drawTextIn (g, ready ? subtitle : juce::String ("NOTHING PULLED YET"), content.removeFromTop (14), 2,
-                juce::Justification::topLeft, ready ? accent : palette::line, palette::ink);
-    content.removeFromTop (3 * px);
-    if (ready)
-        drawTextIn (g, file.getFileNameWithoutExtension(), content.removeFromTop (14), 2,
-                    juce::Justification::topLeft, palette::dim, palette::ink);
+    // Top row: "01 // LOSSLESS" tag on left, animated ">>" arrow on right
+    auto topRow = inner.removeFromTop (16.0f);
+    g.setFont (monoFont (10.5f, true));
+    g.setColour (ready ? palette::redBright : palette::dimCaption);
+    g.drawText (tag, topRow.toNearestInt(), juce::Justification::centredLeft, false);
+
+    const float arrowNudge = ready ? 2.0f * hoverAmt : 0.0f;
+    g.setFont (monoFont (13.0f, true));
+    g.setColour (ready ? palette::ink3.interpolatedWith (palette::redBright, hoverAmt) : palette::lineStrong);
+    g.drawText (">>", topRow.translated (arrowNudge, -arrowNudge * 0.5f).toNearestInt(),
+                juce::Justification::centredRight, false);
+
+    inner.removeFromTop (4.0f);
+
+    // Middle row: big format name ("WAV" / "MP3") + subtitle
+    auto titleRow = inner.removeFromTop (24.0f);
+    const auto fmtFont = sansFont (20.0f, true);
+    g.setFont (fmtFont);
+    g.setColour (ready ? palette::ink : palette::ink3);
+    const float fmtW = juce::GlyphArrangement::getStringWidth (fmtFont, format);
+    g.drawText (format, titleRow.toNearestInt(), juce::Justification::centredLeft, false);
+
+    g.setFont (monoFont (10.5f, false));
+    g.setColour (ready ? palette::ink2 : palette::dimCaption);
+    g.drawText (ready ? subtitle : juce::String ("waiting for beat"),
+                titleRow.withTrimmedLeft (fmtW + 10.0f).toNearestInt(),
+                juce::Justification::centredLeft, true);
+
+    inner.removeFromTop (4.0f);
+
+    // Bottom caption: "// <filename>"
+    g.setFont (monoFont (11.0f, false));
+    g.setColour (ready ? palette::ink3 : palette::dimCaption);
+    const auto caption = ready ? ("// " + file.getFileNameWithoutExtension())
+                               : juce::String ("// nothing pulled yet");
+    g.drawText (caption, inner.toNearestInt(), juce::Justification::centredLeft, true);
 }
 
-void DragTile::mouseEnter (const juce::MouseEvent&) { hover = true;  repaint(); }
+void DragTile::mouseEnter (const juce::MouseEvent&) { hover = true; repaint(); }
 void DragTile::mouseExit  (const juce::MouseEvent&) { hover = false; repaint(); }
 void DragTile::mouseDown  (const juce::MouseEvent&) { pressed = true; repaint(); }
 void DragTile::mouseUp    (const juce::MouseEvent&) { pressed = false; dragging = false; repaint(); }
@@ -85,24 +179,18 @@ void DragTile::mouseDrag (const juce::MouseEvent& e)
 }
 
 // =============================================================================
-void KlopBeatPullerEditor::setupLabel (juce::Label& l, int scale, juce::Colour colour, bool wrap)
-{
-    l.getProperties().set ("pxScale", scale);
-    l.getProperties().set ("wrap", wrap);
-    l.setColour (juce::Label::textColourId, colour);
-    l.setJustificationType (juce::Justification::centredLeft);
-    l.setInterceptsMouseClicks (false, false);
-}
-
 KlopBeatPullerEditor::KlopBeatPullerEditor (KlopBeatPullerProcessor& p)
     : AudioProcessorEditor (p),
       processor (p),
-      wavTile ("WAV", "DRAG TO TRACK 1", palette::white, palette::tileWav),
-      mp3Tile ("MP3", "DRAG TO TRACK 1", palette::dim,   palette::tileMp3)
+      wavTile ("01 // LOSSLESS", "WAV", "drag to track 1"),
+      mp3Tile ("02 // 320 KBPS", "MP3", "drag to track 1"),
+      statusColour (palette::ink3),
+      hintColour (palette::ink3)
 {
     setLookAndFeel (&lnf);
 
-    urlBox.placeholder = "PASTE A YOUTUBE LINK...";
+    urlBox.placeholder = "paste a youtube link...";
+    urlBox.headerTitle = "~/pull-url";
     urlBox.onReturn = [this] { pullOrCancel(); };
     addAndMakeVisible (urlBox);
 
@@ -113,15 +201,8 @@ KlopBeatPullerEditor::KlopBeatPullerEditor (KlopBeatPullerProcessor& p)
         addAndMakeVisible (*b);
     }
 
-    // Primary CTAs: high-contrast inverted white buttons with black ink text
-    pullButton.setColour (juce::TextButton::buttonColourId, palette::white);
-    pullButton.setColour (juce::TextButton::textColourOffId, palette::ink);
-    sendAtButton.setColour (juce::TextButton::buttonColourId, palette::white);
-    sendAtButton.setColour (juce::TextButton::textColourOffId, palette::ink);
-    playButton.setColour (juce::TextButton::buttonColourId, palette::tileWav);
-
     pasteButton.onClick = [this] { urlBox.setText (juce::SystemClipboard::getTextFromClipboard().trim()); };
-    pullButton.onClick = [this] { pullOrCancel(); };
+    pullButton.onClick  = [this] { pullOrCancel(); };
 
     halfButton.onClick   = [this] { processor.multiplyDisplayBpm (0.5); refresh(); };
     doubleButton.onClick = [this] { processor.multiplyDisplayBpm (2.0); refresh(); };
@@ -132,22 +213,28 @@ KlopBeatPullerEditor::KlopBeatPullerEditor (KlopBeatPullerProcessor& p)
         {
             juce::SystemClipboard::copyTextToClipboard (klop::BpmDetector::formatBpm (bpm));
             localError.clear();
-            statusLabel.setText ("COPIED " + klop::BpmDetector::formatBpm (bpm) + " - PASTE INTO FL'S TEMPO BOX",
-                                 juce::dontSendNotification);
-            statusLabel.setColour (juce::Label::textColourId, palette::white);
+            statusMessage = "copied " + klop::BpmDetector::formatBpm (bpm) + " bpm // paste into fl tempo box";
+            statusColour = palette::green;
+            statusIsError = false;
+            statusIsSuccess = true;
+            repaint (statusArea);
         }
     };
+
     relKeyButton.onClick = [this] { processor.toggleRelativeKey(); refresh(); };
     relKeyButton.setTooltip ("Toggle between the detected key and its relative major / minor");
+
     sendAtButton.onClick = [this]
     {
         const auto key = processor.getDisplayKey();
         if (processor.sendKeyToAutoTune())
         {
             localError.clear();
-            statusLabel.setText ("SENT " + klop::KeyDetector::formatDisplay (key) + " TO MIDI OUT (AUTO-TUNE LEARN SCALE)",
-                                 juce::dontSendNotification);
-            statusLabel.setColour (juce::Label::textColourId, palette::white);
+            statusMessage = "sent " + klop::KeyDetector::formatAscii (key) + " to midi out // auto-tune learn scale";
+            statusColour = palette::green;
+            statusIsError = false;
+            statusIsSuccess = true;
+            repaint (statusArea);
         }
     };
     sendAtButton.setTooltip ("Send the 7 scale notes via MIDI Out to Auto-Tune Pro/Artist (match FL Wrapper MIDI ports & click Learn Scale)");
@@ -183,16 +270,6 @@ KlopBeatPullerEditor::KlopBeatPullerEditor (KlopBeatPullerProcessor& p)
     progressBar.setPercentageDisplay (false);
     addAndMakeVisible (progressBar);
 
-    setupLabel (statusLabel, 2, palette::dim);
-    setupLabel (beatTitle, 2, palette::text);
-    setupLabel (tempoHint, 2, palette::dim);
-    setupLabel (trimInfo, 2, palette::dim);
-    setupLabel (toolsLabel, 2, palette::dim);
-    toolsLabel.setJustificationType (juce::Justification::centredRight);
-
-    for (auto* l : { &statusLabel, &beatTitle, &tempoHint, &trimInfo, &toolsLabel })
-        addAndMakeVisible (*l);
-
     wavTile.fileProvider = [this] { auto b = processor.getCurrentBeat(); return b ? b->wavFile : juce::File(); };
     mp3Tile.fileProvider = [this] { auto b = processor.getCurrentBeat(); return b ? b->mp3File : juce::File(); };
     addAndMakeVisible (wavTile);
@@ -201,7 +278,7 @@ KlopBeatPullerEditor::KlopBeatPullerEditor (KlopBeatPullerProcessor& p)
     setSize (kWidth, kHeight);
     refreshToolStatus();
     refresh();
-    startTimerHz (15);
+    startTimerHz (kTimerHz);
 }
 
 KlopBeatPullerEditor::~KlopBeatPullerEditor()
@@ -215,54 +292,274 @@ void KlopBeatPullerEditor::rebuildBackground()
     background = juce::Image (juce::Image::RGB, getWidth(), getHeight(), true);
     juce::Graphics g (background);
 
-    // monochrome dithered charcoal sky
-    fillDitherGradient (g, getLocalBounds(), palette::night, palette::dusk, 4);
+    // Pure black canvas background
+    g.fillAll (palette::bg);
 
-    // subtle deterministic pixel dust in the header
-    juce::Random rng (1337);
-    for (int i = 0; i < 42; ++i)
-    {
-        const int x = rng.nextInt (getWidth() / px) * px;
-        const int y = rng.nextInt (headerArea.getBottom() / px) * px;
-        g.setColour (rng.nextBool() ? palette::panelHi : palette::line);
-        g.fillRect (x, y, px, px);
-    }
+    // Crisp 1px header divider
+    g.setColour (palette::line);
+    g.fillRect (16, headerArea.getBottom(), getWidth() - 32, 1);
+}
 
-    // header brand: inverted white [KLOP] tag + crisp off-white BEAT PULLER
-    const int titleScale = 4;
-    const int ty = headerArea.getCentreY() - textHeight (titleScale) / 2;
-    const int klopW = textWidth ("KLOP", titleScale);
-    const auto badge = snap ({ headerArea.getX(), ty - 2 * px, klopW + 6 * px, textHeight (titleScale) + 4 * px }, px);
+void KlopBeatPullerEditor::paintHeader (juce::Graphics& g)
+{
+    // Twinkling crimson pixel cross (3.2s cycle)
+    const float twinkleU = std::fmod (animSeconds, 3.2f) / 3.2f;
+    const float crossAlpha = (twinkleU >= 0.89f && twinkleU <= 0.94f) ? 0.35f : 1.0f;
+    drawPixelCross (g, headerArea.getX() + 7, headerArea.getCentreY() - 2, 3, palette::redBright, crossAlpha);
+
+    // Title + subtle mono path tag
+    const auto titleFont = sansFont (20.0f, true);
+    g.setFont (titleFont);
     g.setColour (palette::ink);
-    g.fillRect (badge.translated (px, px));
-    g.setColour (palette::white);
-    g.fillRect (badge);
-    drawText (g, "KLOP", badge.getX() + 3 * px, ty, titleScale, palette::ink);
-    drawText (g, "BEAT PULLER", badge.getRight() + 6 * px, ty, titleScale, palette::text, palette::ink);
+    const juce::String title = "Klop Beat Puller";
+    const int titleX = headerArea.getX() + 24;
+    const int titleW = juce::roundToInt (juce::GlyphArrangement::getStringWidth (titleFont, title));
+    g.drawText (title, titleX, headerArea.getY(), titleW + 6, headerArea.getHeight() - 4,
+                juce::Justification::centredLeft, false);
 
-    // dotted pixel rule under the header
-    for (int x = 0; x < getWidth(); x += 2 * px)
+    g.setFont (monoFont (11.0f, false));
+    g.setColour (palette::ink3);
+    g.drawText ("~/vst3", titleX + titleW + 10, headerArea.getY() + 2, 90, headerArea.getHeight() - 4,
+                juce::Justification::centredLeft, false);
+
+    // Right status pill: sized cleanly to text, pulsing green dot for TOOLS OK
+    const auto pillFont = monoFont (10.5f, true);
+    const int pillW = std::max (96, juce::roundToInt (juce::GlyphArrangement::getStringWidth (pillFont, toolsStatusText)) + 36);
+    auto pill = toolsBadgeArea.withSizeKeepingCentre (pillW, 26).withRightX (headerArea.getRight()).toFloat();
+    const auto pillBg     = toolsOk ? palette::greenBg     : palette::dangerBg;
+    const auto pillBorder = toolsOk ? palette::greenBorder : palette::dangerBorder;
+    const auto pillText   = toolsOk ? palette::green       : palette::dangerText;
+
+    g.setColour (pillBg);
+    g.fillRoundedRectangle (pill, 4.0f);
+    g.setColour (pillBorder);
+    g.drawRoundedRectangle (pill.reduced (0.5f), 4.0f, 1.0f);
+
+    const float heartbeat = std::fmod (animSeconds, 2.0f) / 2.0f;
+    drawStatusSquare (g, (int) pill.getX() + 13, (int) pill.getCentreY(),
+                      toolsOk ? palette::green : palette::redBright, toolsOk, heartbeat);
+
+    g.setFont (pillFont);
+    g.setColour (pillText);
+    g.drawText (toolsStatusText, pill.withTrimmedLeft (24.0f).withTrimmedRight (10.0f).toNearestInt(),
+                juce::Justification::centredLeft, false);
+}
+
+void KlopBeatPullerEditor::paintStatusLine (juce::Graphics& g)
+{
+    auto r = statusArea;
+    if (busy)
     {
-        g.setColour ((x / (2 * px)) % 4 == 0 ? palette::dim : palette::line);
-        g.fillRect (x, headerArea.getBottom() + 2 * px, px, px);
+        // Pulsing crimson status dot while job is running
+        const float pulse = std::fmod (animSeconds * 1.4f, 1.0f);
+        drawStatusSquare (g, r.getX() + 5, r.getCentreY(), palette::redBright, true, pulse);
+        r = r.withTrimmedLeft (16);
+    }
+    else if (statusIsError)
+    {
+        drawStatusSquare (g, r.getX() + 5, r.getCentreY(), palette::redBright, false, 0.0f);
+        r = r.withTrimmedLeft (16);
+    }
+    else if (statusIsSuccess)
+    {
+        drawStatusSquare (g, r.getX() + 5, r.getCentreY(), palette::green, false, 0.0f);
+        r = r.withTrimmedLeft (16);
     }
 
-    // result panel
-    drawBevelBox (g, resultArea, palette::panel, palette::line, palette::ink, palette::ink, px);
-    fillDither (g, resultArea.reduced (2 * px).removeFromBottom (resultArea.getHeight() / 2),
-                palette::panel, palette::night, 0.40f, px);
+    g.setFont (monoFont (11.5f, statusIsError));
+    g.setColour (statusColour);
+    g.drawText (statusMessage, r, juce::Justification::centredLeft, true);
+}
 
-    // vertical dotted divider separating BPM and Key columns
-    for (int y = dividerArea.getY(); y < dividerArea.getBottom(); y += 2 * px)
+void KlopBeatPullerEditor::paintHeroKey (juce::Graphics& g, juce::Rectangle<int> area)
+{
+    const bool hasKey = keyRootText != "---";
+    const auto bigFont = monoFont (40.0f, true);
+    g.setFont (bigFont);
+
+    const bool hasFlat = hasKey && keyRootText.endsWithChar (0x266d);
+    const juce::String baseText = hasFlat ? keyRootText.dropLastCharacters (1) : keyRootText;
+    const float baseW = juce::GlyphArrangement::getStringWidth (bigFont, baseText);
+
+    if (hasKey)
     {
+        g.setColour (palette::white.withAlpha (0.10f));
+        g.drawText (baseText, area.translated (0, 1), juce::Justification::centredLeft, false);
+    }
+
+    g.setColour (hasKey ? palette::ink : palette::lineStrong);
+    g.drawText (baseText, area, juce::Justification::centredLeft, false);
+
+    float afterRootX = (float) area.getX() + baseW;
+    if (hasFlat)
+    {
+        drawFlatGlyph (g, afterRootX + 1.0f, (float) area.getCentreY() + 13.0f, 22.0f, palette::ink);
+        afterRootX += 14.0f;
+    }
+
+    // Mode pill badge next to root ("MIN" / "MAJ" or muted "KEY")
+    const juce::String badgeText = (hasKey && keyModeText.isNotEmpty()) ? keyModeText : juce::String ("KEY");
+    const auto badgeRect = juce::Rectangle<float> (afterRootX + 10.0f, (float) area.getCentreY() - 9.0f, 44.0f, 22.0f);
+    if (hasKey)
+    {
+        drawTerminalBadge (g, badgeRect, badgeText, palette::termBg, palette::termBorder, palette::termFg, 11.5f);
+    }
+    else
+    {
+        drawTerminalBadge (g, badgeRect, badgeText, palette::surface, palette::line, palette::ink3, 11.5f);
+    }
+}
+
+void KlopBeatPullerEditor::paintReadoutPanel (juce::Graphics& g)
+{
+    const float radius = 12.0f;
+    auto outer = panelArea.toFloat();
+
+    // Subtle elevation drop shadow
+    g.setColour (palette::bg.withAlpha (0.85f));
+    g.fillRoundedRectangle (outer.translated (0.0f, 2.0f), radius);
+
+    {
+        juce::Graphics::ScopedSaveState clipSave (g);
+        juce::Path clip;
+        clip.addRoundedRectangle (outer, radius);
+        g.reduceClipRegion (clip);
+
+        // Sunken base fill
+        g.setColour (palette::sunken);
+        g.fillRect (outer);
+
+        // Terminal title bar
+        g.setColour (palette::surface);
+        g.fillRect (panelBarArea);
         g.setColour (palette::line);
-        g.fillRect (dividerArea.getX(), y, px, px);
+        g.fillRect (panelBarArea.getX(), panelBarArea.getBottom() - 1, panelBarArea.getWidth(), 1);
+
+        drawTerminalDots (g, panelBarArea.getX() + 14, panelBarArea.getCentreY(), hasBeat || busy);
+
+        g.setFont (monoFont (10.5f, true));
+        g.setColour (palette::ink3);
+        g.drawText ("BEAT ANALYSIS", panelBarArea.getX() + 50, panelBarArea.getY(), 116, panelBarArea.getHeight(),
+                    juce::Justification::centredLeft, false);
+
+        // Right-aligned beat title (or idle status)
+        g.setFont (monoFont (11.0f, hasBeat));
+        g.setColour (hasBeat ? palette::ink : palette::dimCaption);
+        const auto titleStr = hasBeat ? beatTitleText : juce::String ("// idle - waiting for beat");
+        g.drawText (titleStr, panelBarArea.withTrimmedLeft (170).withTrimmedRight (14),
+                    juce::Justification::centredRight, true);
+
+        if (! hasBeat)
+        {
+            // ---- Empty / Idle State with Pixel Slime Mascot -----------------
+            drawScanlines (g, panelBodyArea, 0.018f);
+
+            const int groundY = mascotArea.getBottom() - 4;
+            const int groundLeft = panelBodyArea.getX() + 54;
+            const int groundRight = panelBodyArea.getRight() - 54;
+
+            // Dotted dark-crimson pixel ground strip
+            g.setColour (juce::Colour (0xff2a1418));
+            for (int x = groundLeft; x < groundRight; x += 8)
+                g.fillRect (x, groundY, 4, 3);
+            g.setColour (juce::Colour (0xff1a0d10));
+            for (int x = groundLeft + 4; x < groundRight - 12; x += 24)
+                g.fillRect (x, groundY + 7, 12, 2);
+
+            drawPixelMascot (g, mascotArea.getCentreX(), groundY, 4, animSeconds);
+
+            // Clean terminal idle prompt below the mascot
+            auto promptRect = juce::Rectangle<int> (panelBodyArea.getX() + 20, groundY + 18,
+                                                    panelBodyArea.getWidth() - 40, 20);
+            const auto promptFont = monoFont (12.5f, true);
+            const juce::String promptText = "PASTE A LINK TO PULL TEMPO & KEY";
+            const int pw = juce::roundToInt (juce::GlyphArrangement::getStringWidth (promptFont, promptText));
+            const int pxStart = promptRect.getCentreX() - (pw + 16) / 2;
+
+            drawPixelChevron (g, pxStart, promptRect.getCentreY(), 2, palette::redBright);
+            g.setFont (promptFont);
+            g.setColour (palette::ink);
+            g.drawText (promptText, pxStart + 14, promptRect.getY(), pw + 8, promptRect.getHeight(),
+                        juce::Justification::centredLeft, false);
+
+            auto subRect = promptRect.translated (0, 22);
+            g.setFont (monoFont (11.0f, false));
+            g.setColour (palette::dimCaption);
+            g.drawText ("// auto-trims silence to bar 1  -  wav + 320k mp3  -  midi scale out",
+                        subRect, juce::Justification::centred, false);
+        }
+        else
+        {
+            // ---- Loaded State: Two-column readout strip ---------------------
+            // Vertical 1px hairline divider between BPM and KEY cells
+            g.setColour (palette::line);
+            g.fillRect (bpmCellArea.getRight(), bpmCellArea.getY(), 1, bpmCellArea.getHeight());
+
+            // Left cell: > TEMPO / BPM
+            auto leftPad = bpmCellArea.reduced (18, 12);
+            auto bpmHeader = leftPad.removeFromTop (16);
+            drawPixelChevron (g, bpmHeader.getX(), bpmHeader.getCentreY(), 2, palette::redBright);
+            g.setFont (monoFont (10.5f, true));
+            g.setColour (palette::ink3);
+            g.drawText ("TEMPO / BPM", bpmHeader.withTrimmedLeft (12), juce::Justification::centredLeft, false);
+
+            auto bpmHero = leftPad.removeFromTop (52);
+            const bool hasBpm = bpmText != "---";
+            const auto bigFont = monoFont (40.0f, true);
+            g.setFont (bigFont);
+            if (hasBpm)
+            {
+                g.setColour (palette::white.withAlpha (0.10f));
+                g.drawText (bpmText, bpmHero.translated (0, 1), juce::Justification::centredLeft, false);
+            }
+            g.setColour (hasBpm ? palette::ink : palette::lineStrong);
+            g.drawText (bpmText, bpmHero, juce::Justification::centredLeft, false);
+
+            const float bpmW = juce::GlyphArrangement::getStringWidth (bigFont, bpmText);
+            drawTerminalBadge (g, { (float) bpmHero.getX() + bpmW + 10.0f, (float) bpmHero.getCentreY() - 9.0f, 44.0f, 22.0f },
+                               "BPM", palette::surface, palette::lineStrong, hasBpm ? palette::ink2 : palette::ink3, 11.5f);
+
+            // Right cell: > KEY & SCALE
+            auto rightPad = keyCellArea.reduced (18, 12);
+            auto keyHeader = rightPad.removeFromTop (16);
+            drawPixelChevron (g, keyHeader.getX(), keyHeader.getCentreY(), 2, palette::redBright);
+            g.setFont (monoFont (10.5f, true));
+            g.setColour (palette::ink3);
+            g.drawText ("KEY & SCALE", keyHeader.withTrimmedLeft (12), juce::Justification::centredLeft, false);
+
+            auto keyHero = rightPad.removeFromTop (52);
+            paintHeroKey (g, keyHero);
+
+            // Footer strip inside the panel
+            g.setColour (palette::surface);
+            g.fillRect (panelFooterArea);
+            g.setColour (palette::lineSoft);
+            g.fillRect (panelFooterArea.getX(), panelFooterArea.getY(), panelFooterArea.getWidth(), 1);
+
+            auto foot = panelFooterArea.reduced (16, 0);
+            g.setFont (monoFont (11.0f, false));
+            if (hintText.isNotEmpty())
+            {
+                g.setColour (palette::lineStrong);
+                g.drawText ("//", foot.getX(), foot.getY(), 18, foot.getHeight(), juce::Justification::centredLeft, false);
+                g.setColour (hintColour);
+                g.drawText (hintText, foot.withTrimmedLeft (20).withTrimmedRight (210),
+                            juce::Justification::centredLeft, true);
+            }
+            if (trimText.isNotEmpty())
+            {
+                g.setColour (palette::dimCaption);
+                g.drawText ("// " + trimText, foot.withTrimmedLeft (foot.getWidth() - 220),
+                            juce::Justification::centredRight, true);
+            }
+        }
     }
 
-    // subtle CRT scanlines
-    g.setColour (palette::ink.withAlpha (0.20f));
-    for (int y = 0; y < getHeight(); y += 2 * px)
-        g.fillRect (0, y, getWidth(), 1);
+    // Top specular highlight + outer hairline border
+    g.setColour (palette::white.withAlpha (0.035f));
+    g.fillRect (outer.getX() + radius, outer.getY() + 1.0f, outer.getWidth() - 2.0f * radius, 1.0f);
+    g.setColour (palette::line);
+    g.drawRoundedRectangle (outer.reduced (0.5f), radius, 1.0f);
 }
 
 void KlopBeatPullerEditor::paint (juce::Graphics& g)
@@ -270,119 +567,85 @@ void KlopBeatPullerEditor::paint (juce::Graphics& g)
     if (background.isValid())
         g.drawImageAt (background, 0, 0);
     else
-        g.fillAll (palette::night);
+        g.fillAll (palette::bg);
 
-    // big BPM readout (left column)
-    const int scale = 7;
-    const int bpmY = bpmArea.getCentreY() - textHeight (scale) / 2;
-    const bool hasBpm = bpmText != "---";
-    drawText (g, bpmText, bpmArea.getX() + 4, bpmY + 4, scale, palette::ink);
-    drawText (g, bpmText, bpmArea.getX(), bpmY, scale, hasBpm ? palette::white : palette::line);
-    drawText (g, "BPM", bpmArea.getX() + textWidth (bpmText, scale) + 4 * px,
-              bpmY + textHeight (scale) - textHeight (3),
-              3, hasBpm ? palette::dim : palette::line, palette::ink);
-
-    // big Key & Scale readout (right column)
-    const int keyY = keyArea.getCentreY() - textHeight (scale) / 2;
-    const bool hasKey = keyRootText != "---";
-    drawText (g, keyRootText, keyArea.getX() + 4, keyY + 4, scale, palette::ink);
-    drawText (g, keyRootText, keyArea.getX(), keyY, scale, hasKey ? palette::white : palette::line);
-    if (hasKey && keyModeText.isNotEmpty())
-    {
-        drawText (g, keyModeText, keyArea.getX() + textWidth (keyRootText, scale) + 4 * px,
-                  keyY + textHeight (scale) - textHeight (3),
-                  3, palette::dim, palette::ink);
-    }
-    else
-    {
-        drawText (g, "KEY", keyArea.getX() + textWidth (keyRootText, scale) + 4 * px,
-                  keyY + textHeight (scale) - textHeight (3),
-                  3, palette::line, palette::ink);
-    }
-
-    // busy spinner: three monochrome blocks marching
-    if (busy)
-    {
-        const int lit = (tick / 3) % 3;
-        for (int i = 0; i < 3; ++i)
-        {
-            g.setColour (i == lit ? palette::white : palette::line);
-            g.fillRect (spinnerArea.getX() + i * 4 * px, spinnerArea.getCentreY() - 2 * px, 3 * px, 3 * px);
-        }
-    }
+    paintHeader (g);
+    paintStatusLine (g);
+    paintReadoutPanel (g);
 }
 
+// =============================================================================
 void KlopBeatPullerEditor::resized()
 {
-    auto area = getLocalBounds().reduced (14);
+    auto area = getLocalBounds().reduced (16);
 
-    headerArea = area.removeFromTop (40);
-    toolsLabel.setBounds (headerArea.withTrimmedLeft (headerArea.getWidth() - 210));
+    // 1. Header bar (42px)
+    headerArea = area.removeFromTop (42);
+    toolsBadgeArea = headerArea.withTrimmedLeft (headerArea.getWidth() - 160)
+                               .withSizeKeepingCentre (156, 26)
+                               .withRightX (headerArea.getRight());
     area.removeFromTop (14);
 
-    auto urlRow = area.removeFromTop (40);
-    pullButton.setBounds (urlRow.removeFromRight (96));
+    // 2. Mini-terminal URL row (58px)
+    auto urlRow = area.removeFromTop (58);
+    auto pullCol = urlRow.removeFromRight (106);
+    pullButton.setBounds (pullCol.removeFromBottom (40));
     urlRow.removeFromRight (8);
-    pasteButton.setBounds (urlRow.removeFromRight (96));
+    auto pasteCol = urlRow.removeFromRight (96);
+    pasteButton.setBounds (pasteCol.removeFromBottom (40));
     urlRow.removeFromRight (8);
     urlBox.setBounds (urlRow);
 
+    // 3. Progress bar + status line
     area.removeFromTop (10);
-    progressBar.setBounds (area.removeFromTop (16));
+    progressBar.setBounds (area.removeFromTop (10));
     area.removeFromTop (6);
-    auto statusRow = area.removeFromTop (16);
-    spinnerArea = statusRow.removeFromLeft (12 * px);
-    statusLabel.setBounds (statusRow);
-    area.removeFromTop (10);
-
-    resultArea = area.removeFromTop (194);
-    auto panel = resultArea.reduced (8 * px, 6 * px);
-    beatTitle.setBounds (panel.removeFromTop (16));
-    panel.removeFromTop (8);
-
-    // Two-column hero readout: BPM (left) | Key & Scale (right)
-    auto readoutRow = panel.removeFromTop (54);
-    const int leftColW = 266;
-    bpmArea = readoutRow.removeFromLeft (leftColW);
-    dividerArea = readoutRow.removeFromLeft (px);
-    readoutRow.removeFromLeft (16);
-    keyArea = readoutRow;
-
-    panel.removeFromTop (10);
-
-    // Compact action row aligned under BPM and Key columns
-    auto controlsRow = panel.removeFromTop (32);
-    auto leftControls = controlsRow.removeFromLeft (leftColW);
-    halfButton.setBounds (leftControls.removeFromLeft (64));
-    leftControls.removeFromLeft (6);
-    doubleButton.setBounds (leftControls.removeFromLeft (56));
-    leftControls.removeFromLeft (6);
-    copyButton.setBounds (leftControls.removeFromLeft (76));
-
-    controlsRow.removeFromLeft (px + 16);
-    relKeyButton.setBounds (controlsRow.removeFromLeft (134));
-    controlsRow.removeFromLeft (8);
-    sendAtButton.setBounds (controlsRow);
-
-    panel.removeFromTop (10);
-    tempoHint.setBounds (panel.removeFromTop (16));
-    panel.removeFromTop (4);
-    trimInfo.setBounds (panel.removeFromTop (16));
-
+    statusArea = area.removeFromTop (18);
     area.removeFromTop (12);
-    auto tiles = area.removeFromTop (92);
-    wavTile.setBounds (tiles.removeFromLeft (tiles.getWidth() / 2 - 5));
-    tiles.removeFromLeft (10);
+
+    // 4. Beat Analysis Panel (212px)
+    panelArea = area.removeFromTop (212);
+    auto inner = panelArea;
+    panelBarArea = inner.removeFromTop (28);
+    panelBodyArea = inner;
+    mascotArea = panelBodyArea.withTrimmedTop (14).withHeight (92);
+
+    auto cells = panelBodyArea;
+    panelFooterArea = cells.removeFromBottom (32);
+    const int leftW = cells.getWidth() / 2;
+    bpmCellArea = cells.removeFromLeft (leftW);
+    cells.removeFromLeft (1);
+    keyCellArea = cells;
+
+    // Action buttons inside left/right cells (positioned below hero readouts)
+    auto leftBtns = bpmCellArea.reduced (18, 12).withTrimmedTop (76).withHeight (34);
+    halfButton.setBounds (leftBtns.removeFromLeft (60));
+    leftBtns.removeFromLeft (6);
+    doubleButton.setBounds (leftBtns.removeFromLeft (54));
+    leftBtns.removeFromLeft (6);
+    copyButton.setBounds (leftBtns.removeFromLeft (72));
+
+    auto rightBtns = keyCellArea.reduced (18, 12).withTrimmedTop (76).withHeight (34);
+    relKeyButton.setBounds (rightBtns.removeFromLeft (106));
+    rightBtns.removeFromLeft (8);
+    sendAtButton.setBounds (rightBtns.removeFromLeft (162));
+
+    // 5. WAV / MP3 drag cards (104px); expand by shadow margin so card edges align flush
+    area.removeFromTop (14);
+    auto tiles = area.removeFromTop (104).withTrimmedLeft (-2).withTrimmedRight (-5);
+    wavTile.setBounds (tiles.removeFromLeft (tiles.getWidth() / 2 - 2));
+    tiles.removeFromLeft (4);
     mp3Tile.setBounds (tiles);
 
-    area.removeFromTop (12);
-    auto bottom = area.removeFromTop (36);
-    trimToggle.setBounds (bottom.removeFromRight (150));
-    bottom.removeFromRight (8);
-    const int w = (bottom.getWidth() - 3 * 8) / 4;
+    // 6. Bottom utility bar (38px)
+    area.removeFromTop (14);
+    auto bottom = area.removeFromTop (38);
+    trimToggle.setBounds (bottom.removeFromRight (126));
+    bottom.removeFromRight (12);
+    const int btnW = (bottom.getWidth() - 3 * 8) / 4;
     for (auto* b : { &playButton, &folderButton, &outputButton, &toolsButton })
     {
-        b->setBounds (bottom.removeFromLeft (w));
+        b->setBounds (bottom.removeFromLeft (btnW));
         bottom.removeFromLeft (8);
     }
 
@@ -393,11 +656,27 @@ void KlopBeatPullerEditor::resized()
 void KlopBeatPullerEditor::timerCallback()
 {
     ++tick;
-    if (tick % 45 == 0)
+    animSeconds += kDt;
+
+    if (tick % (kTimerHz * 3) == 0)
         refreshToolStatus();
+
     refresh();
+
+    // Advance smooth button hover sweeps, carets, and busy stripes
+    for (auto* b : { &pasteButton, &pullButton, &halfButton, &doubleButton, &copyButton,
+                     &relKeyButton, &sendAtButton, &playButton, &folderButton, &outputButton, &toolsButton })
+        b->tickAnimation (kDt, tick);
+
+    wavTile.tickAnimation (kDt);
+    mp3Tile.tickAnimation (kDt);
+
+    // Lightweight targeted repaints for live micro-animations
+    repaint (headerArea); // twinkling cross + pulsing Tools OK dot
     if (busy)
-        repaint (spinnerArea);
+        repaint (statusArea);
+    if (! hasBeat)
+        repaint (mascotArea);
 }
 
 void KlopBeatPullerEditor::refresh()
@@ -409,50 +688,70 @@ void KlopBeatPullerEditor::refresh()
     busy = fetcher.isBusy();
 
     pullButton.setButtonText (busy ? "Stop" : "Pull");
+    pullButton.setStyle (busy ? TerminalButton::Style::danger : TerminalButton::Style::primary);
+    pullButton.setBusy (busy);
+
     progress = busy || status.state == klop::BeatFetcher::State::done ? status.progress : 0.0;
 
     if (busy)
         localError.clear();
 
+    juce::String nextStatus = statusMessage;
+    juce::Colour nextStatusCol = statusColour;
+    bool nextErr = statusIsError;
+    bool nextOk = statusIsSuccess;
+
     if (localError.isNotEmpty())
     {
-        statusLabel.setText ("[!] " + localError.toUpperCase(), juce::dontSendNotification);
-        statusLabel.setColour (juce::Label::textColourId, palette::white);
+        nextStatus = localError.toLowerCase();
+        nextStatusCol = palette::dangerText;
+        nextErr = true;
+        nextOk = false;
     }
     else if (busy || status.state != klop::BeatFetcher::State::idle)
     {
         const bool failed = status.state == klop::BeatFetcher::State::failed;
-        statusLabel.setText ((failed ? "[!] " : "") + status.message.toUpperCase(), juce::dontSendNotification);
-        statusLabel.setColour (juce::Label::textColourId,
-                               failed ? palette::white
-                               : status.state == klop::BeatFetcher::State::done ? palette::text
-                                                                                : palette::dim);
+        const bool done = status.state == klop::BeatFetcher::State::done;
+        nextStatus = status.message.toLowerCase();
+        nextStatusCol = failed ? palette::dangerText : (done ? palette::green : palette::ink2);
+        nextErr = failed;
+        nextOk = done;
+    }
+
+    if (nextStatus != statusMessage || nextStatusCol != statusColour || nextErr != statusIsError || nextOk != statusIsSuccess)
+    {
+        statusMessage = nextStatus;
+        statusColour = nextStatusCol;
+        statusIsError = nextErr;
+        statusIsSuccess = nextOk;
+        repaint (statusArea);
     }
 
     const auto beat = processor.getCurrentBeat();
+    const bool nowHasBeat = beat.has_value();
     const double bpm = processor.getDisplayBpm();
     const auto key = processor.getDisplayKey();
 
-    beatTitle.setText (beat ? beat->title : juce::String ("PULL A BEAT TO SEE ITS TEMPO & KEY"), juce::dontSendNotification);
-    beatTitle.setColour (juce::Label::textColourId, beat ? palette::text : palette::dim);
-
-    const auto newBpmText = bpm > 0.0 ? klop::BpmDetector::formatBpm (bpm) : juce::String ("---");
-    if (newBpmText != bpmText)
+    if (nowHasBeat != hasBeat)
     {
-        bpmText = newBpmText;
-        repaint (bpmArea);
+        hasBeat = nowHasBeat;
+        for (auto* b : { &halfButton, &doubleButton, &copyButton, &relKeyButton, &sendAtButton })
+            b->setVisible (hasBeat);
+        repaint (panelArea);
+    }
+    else if (! hasBeat)
+    {
+        for (auto* b : { &halfButton, &doubleButton, &copyButton, &relKeyButton, &sendAtButton })
+            if (b->isVisible())
+                b->setVisible (false);
     }
 
+    const auto newTitle = beat ? beat->title : juce::String();
+    const auto newBpmText = bpm > 0.0 ? klop::BpmDetector::formatBpm (bpm) : juce::String ("---");
     const auto newKeyRoot = key.isValid() ? klop::KeyDetector::rootDisplayName (key.rootPitchClass, key.mode)
                                           : juce::String ("---");
     const auto newKeyMode = key.isValid() ? (key.mode == klop::KeyMode::major ? juce::String ("MAJ") : juce::String ("MIN"))
                                           : juce::String();
-    if (newKeyRoot != keyRootText || newKeyMode != keyModeText)
-    {
-        keyRootText = newKeyRoot;
-        keyModeText = newKeyMode;
-        repaint (keyArea);
-    }
 
     for (auto* b : { &halfButton, &doubleButton, &copyButton })
         b->setEnabled (bpm > 0.0);
@@ -462,7 +761,7 @@ void KlopBeatPullerEditor::refresh()
     if (key.isValid())
     {
         const auto rel = key.relativeKey();
-        relKeyButton.setButtonText ("Rel " + klop::KeyDetector::formatDisplay (rel));
+        relKeyButton.setButtonText ("Rel " + klop::KeyDetector::formatAscii (rel));
     }
     else
     {
@@ -470,68 +769,84 @@ void KlopBeatPullerEditor::refresh()
     }
 
     const double host = processor.getHostBpm();
-    juce::String hint;
-    auto hintColour = palette::dim;
+    juce::String newHint;
+    auto newHintCol = palette::ink3;
     if (bpm > 0.0 && host > 0.0)
     {
         if (std::abs (host - bpm) < 0.01)
         {
-            hint = "PROJECT TEMPO MATCHES";
-            hintColour = palette::text;
+            newHint = "project tempo matches";
+            newHintCol = palette::green;
         }
         else
         {
-            hint = "SET FL TEMPO TO " + klop::BpmDetector::formatBpm (bpm) + "  (PROJECT IS "
-                 + klop::BpmDetector::formatBpm (host) + ")";
-            hintColour = palette::white;
+            newHint = "set fl tempo to " + klop::BpmDetector::formatBpm (bpm)
+                    + " (project is " + klop::BpmDetector::formatBpm (host) + ")";
+            newHintCol = palette::termFg;
         }
     }
     else if (beat && bpm <= 0.0)
     {
-        hint = "NO STEADY BEAT FOUND - SET TEMPO BY EAR";
-        hintColour = palette::text;
+        newHint = "no steady beat found - set tempo by ear";
+        newHintCol = palette::amber;
     }
     else if (beat && beat->bpm.confidence < 0.35)
     {
-        hint = "LOW TEMPO CONFIDENCE - TRY 1/2X OR 2X";
-        hintColour = palette::text;
+        newHint = "low tempo confidence - try 1/2x or 2x";
+        newHintCol = palette::amber;
     }
     else if (beat && key.isValid() && beat->key.relativeMargin < 0.05)
     {
         const auto rel = key.relativeKey();
-        hint = "RELATIVE KEY CLOSE - COULD ALSO BE " + klop::KeyDetector::formatDisplay (rel);
-        hintColour = palette::text;
+        newHint = "relative key close - could also be " + klop::KeyDetector::formatAscii (rel);
+        newHintCol = palette::amber;
     }
     else if (beat && ! key.isValid())
     {
-        hint = "NO CLEAR TONAL KEY DETECTED";
+        newHint = "no clear tonal key detected";
+        newHintCol = palette::ink3;
+    }
+    else if (beat)
+    {
+        newHint = "ready to drag onto playlist track 1";
+        newHintCol = palette::ink2;
     }
 
-    tempoHint.setText (hint, juce::dontSendNotification);
-    tempoHint.setColour (juce::Label::textColourId, hintColour);
-
-    juce::String trim;
+    juce::String newTrim;
     if (beat)
     {
         const int ms = juce::roundToInt (beat->startOffsetMs);
-        if (ms > 0)       trim = "STARTS ON THE BEAT - TRIMMED " + juce::String (ms) + " MS";
-        else if (ms < 0)  trim = "STARTS ON THE BEAT - PADDED " + juce::String (-ms) + " MS";
-        else              trim = "STARTS ON THE BEAT";
+        if (ms > 0)       newTrim = "trimmed " + juce::String (ms) + " ms";
+        else if (ms < 0)  newTrim = "padded " + juce::String (-ms) + " ms";
+        else              newTrim = "starts on beat";
 
         if (key.isValid() && std::abs (beat->key.tuningCents) >= 10.0)
         {
             const int cents = juce::roundToInt (beat->key.tuningCents);
-            trim << "  |  TUNE " << (cents > 0 ? "+" : "") << cents << "C";
+            newTrim << " | " << (cents > 0 ? "+" : "") << cents << "c";
         }
     }
-    trimInfo.setText (trim, juce::dontSendNotification);
-    trimInfo.setColour (juce::Label::textColourId, palette::dim);
+
+    if (newTitle != beatTitleText || newBpmText != bpmText || newKeyRoot != keyRootText
+        || newKeyMode != keyModeText || newHint != hintText || newHintCol != hintColour || newTrim != trimText)
+    {
+        beatTitleText = newTitle;
+        bpmText = newBpmText;
+        keyRootText = newKeyRoot;
+        keyModeText = newKeyMode;
+        hintText = newHint;
+        hintColour = newHintCol;
+        trimText = newTrim;
+        repaint (panelArea);
+    }
 
     const bool hasAudio = beat && (beat->wavFile.existsAsFile() || beat->mp3File.existsAsFile());
+    const bool playing = processor.isPreviewPlaying();
     playButton.setEnabled (hasAudio);
-    playButton.setButtonText (processor.isPreviewPlaying() ? "Stop" : "Play");
+    playButton.setButtonText (playing ? "Stop" : "Play");
+    playButton.setStyle (playing ? TerminalButton::Style::primary : TerminalButton::Style::secondary);
 
-    if (beatChanged || tick % 15 == 0)
+    if (beatChanged || tick % kTimerHz == 0)
     {
         wavTile.repaint();
         mp3Tile.repaint();
@@ -543,18 +858,25 @@ void KlopBeatPullerEditor::refreshToolStatus()
     const bool yt = processor.findYtDlp().existsAsFile();
     const bool ff = processor.findFfmpeg().existsAsFile();
 
-    if (yt && ff)
+    const bool nextOk = yt && ff;
+    juce::String nextText;
+    if (nextOk)
     {
-        toolsLabel.setText ("TOOLS OK", juce::dontSendNotification);
-        toolsLabel.setColour (juce::Label::textColourId, palette::dim);
+        nextText = "TOOLS OK";
     }
     else
     {
         juce::StringArray missing;
         if (! yt) missing.add ("YT-DLP");
         if (! ff) missing.add ("FFMPEG");
-        toolsLabel.setText ("[!] NO " + missing.joinIntoString ("+"), juce::dontSendNotification);
-        toolsLabel.setColour (juce::Label::textColourId, palette::white);
+        nextText = "NO " + missing.joinIntoString ("+");
+    }
+
+    if (nextOk != toolsOk || nextText != toolsStatusText)
+    {
+        toolsOk = nextOk;
+        toolsStatusText = nextText;
+        repaint (headerArea);
     }
 }
 
